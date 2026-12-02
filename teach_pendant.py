@@ -37,21 +37,21 @@ JOINT_OFFSETS = np.array([135.0, 135.0, 135.0, 135.0])
 JOINT_DIRS    = np.array([1.0,   1.0,   1.0,   1.0])
 
 JOINT_LIMITS = np.array([
-    [-180.0, 180.0],  # J1 底座旋转 (CH15 / A0，软件放开至 ±180° 全周；实物受舵机物理行程约束)
-    [-85.0,  85.0],   # J2 大臂俯仰 (CH1 / A1)
-    [-110.0,  30.0],  # J3 小臂俯仰 (默认零位75°，+30°对应相对大臂105°防穿模撞大臂)
-    [-125.0,   5.0],  # J4 腕部俯仰 (默认零位90°垂直朝下，+5°对应相对小臂95°防撞小臂；可在标定窗口自定义)
+    [-135.0, 135.0],  # J1 底座旋转 (270° 舵机全行程: -135° ~ +135°)
+    [-135.0, 135.0],  # J2 大臂俯仰 (270° 舵机全行程: -135° ~ +135°)
+    [-135.0, 135.0],  # J3 小臂俯仰 (270° 舵机全行程: -135° ~ +135°)
+    [-135.0, 135.0],  # J4 腕部俯仰 (270° 舵机全行程: -135° ~ +135°)
 ])
 
 DEFAULT_JOINT_LIMITS = JOINT_LIMITS.copy()
 
 
-def compute_safe_j4_limits(j4_zero_deg: float, max_rel_bend_deg: float = 95.0):
-    """根据当前 J4 机械零位角，按相对小臂中心线 ±max_rel_bend_deg 自动换算不撞小臂的 J4 软限位"""
-    lo = max(-125.0, round(-float(max_rel_bend_deg) - float(j4_zero_deg), 1))
-    hi = min(125.0, round(float(max_rel_bend_deg) - float(j4_zero_deg), 1))
+def compute_safe_j4_limits(j4_zero_deg: float, max_rel_bend_deg: float = 135.0):
+    """根据当前 J4 机械零位角，按相对小臂中心线 ±max_rel_bend_deg 自动换算 J4 软限位（默认放开至 270° 全行程 ±135°）"""
+    lo = max(-135.0, round(-float(max_rel_bend_deg) - float(j4_zero_deg), 1))
+    hi = min(135.0, round(float(max_rel_bend_deg) - float(j4_zero_deg), 1))
     if lo >= hi:
-        lo, hi = -90.0, 90.0
+        lo, hi = -135.0, 135.0
     return lo, hi
 
 HOME_JOINTS = np.array([0.0, 0.0, 0.0, 0.0], dtype=float)
@@ -2978,7 +2978,14 @@ class TeachPendantWindow(QMainWindow):
         if hasattr(self, "btn_estop"):
             self.btn_estop.setText("急 停 E-STOP")
 
-        self.home_queue = self._build_sequential_home_queue(self.slider_speed.value(), target_gripper=50)
+        target_grip = int(self.gripper_pct)
+        if hasattr(self, "hw_calib_dlg") and self.hw_calib_dlg is not None and len(getattr(self.hw_calib_dlg, "init_spins", [])) >= 5:
+            target_grip = int(round(max(0.0, min(100.0, float(self.hw_calib_dlg.init_spins[4].value())))))
+        elif self.board.connected and not self.board._is_modbus_transport():
+            cfg = self.board.get_servo_config()
+            if cfg and len(cfg.get("init", [])) >= 5:
+                target_grip = int(round(max(0.0, min(100.0, float(cfg["init"][4])))))
+        self.home_queue = self._build_sequential_home_queue(self.slider_speed.value(), target_gripper=target_grip)
         if not self.home_queue:
             if self.board.connected:
                 self._set_status_pill("● 电机 ON (已在零位)", "#064E3B", "#6EE7B7")

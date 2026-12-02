@@ -1,8 +1,8 @@
 # UTF-8
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(16, 4, 1, 0),
-    prodvers=(16, 4, 1, 0),
+    filevers=(16, 5, 0, 0),
+    prodvers=(16, 5, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -17,13 +17,13 @@ VSVersionInfo(
           '080404B0',
           [
             StringStruct('CompanyName', 'OmniCore Robot Studio'),
-            StringStruct('FileDescription', 'ABB OmniCore 风格 5舵机虚拟示教器 (v16.4.1修复启动报错 + v13.5固件)'),
-            StringStruct('FileVersion', '16.4.1.0'),
+            StringStruct('FileDescription', 'ABB OmniCore 风格 5舵机虚拟示教器 (v16.5.0修复启动报错 + v13.5固件)'),
+            StringStruct('FileVersion', '16.5.0.0'),
             StringStruct('InternalName', 'ArduinoRobotPendant'),
             StringStruct('LegalCopyright', 'Copyright (C) 2026'),
             StringStruct('OriginalFilename', 'ArduinoRobotPendant.exe'),
             StringStruct('ProductName', 'ArduinoRobotPendant 虚拟示教器'),
-            StringStruct('ProductVersion', '16.4.1.0')
+            StringStruct('ProductVersion', '16.5.0.0')
           ]
         )
       ]

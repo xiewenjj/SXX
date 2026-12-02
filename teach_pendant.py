@@ -58,8 +58,8 @@ HOME_JOINTS = np.array([0.0, 0.0, 0.0, 0.0], dtype=float)
 HOME_AXIS_ORDER = [3, 2, 1, 0]
 HOME_BASE_DEG_PER_SEC = 60.0
 
-DEFAULT_DEMO_PROGRAM = """# ABB OmniCore 风格示教程序 (支持外置5电位器示教同步 + 逐轴回零 + Modbus RTU/TCP)
-# 拧动 A0~A4 电位器调好姿态后，点击上方 [+ 插入 MOVJ] 即可直接录制当前物理姿态
+DEFAULT_DEMO_PROGRAM = """# ABB OmniCore 风格示教程序 (纯上位机示教同步 + 逐轴回零 + Modbus RTU/TCP)
+# 点动调好姿态后，点击上方 [+ 插入 MOVJ] 即可直接录制当前目标姿态
 
 HOME(80)
 GRIPPER(100)
@@ -417,7 +417,6 @@ class ArduinoBoard:
         self.transport = "SERIAL"   # "SERIAL" | "UDP" | "MODBUS_TCP" | "MODBUS_RTU"
         self.lock = threading.Lock()
         self.connected = False
-        self.pot_callback = None
 
     def connect(self, port, baudrate=115200):
         self.connect_serial(port, baudrate)
@@ -661,40 +660,7 @@ class ArduinoBoard:
             self.sock.settimeout(prev_timeout if prev_timeout is not None else 0.45)
 
     def _dispatch_async_frame(self, rcmd, rpay):
-        if rcmd == 0x81 and len(rpay) == 10 and self.pot_callback:
-            adcs = struct.unpack("<5H", rpay)
-            try:
-                self.pot_callback(adcs)
-            except Exception:
-                pass
-
-    def poll_incoming(self):
-        """电位器接管模式下周期调用：二进制模式读取异步 0x81 帧；Modbus 模式主动轮询 HR10~14"""
-        if not self.connected:
-            return
-        if self._is_modbus_transport():
-            vals = self.mb_read_hr(10, 5)
-            if len(vals) == 5 and self.pot_callback:
-                try:
-                    self.pot_callback(tuple(vals))
-                except Exception:
-                    pass
-            return
-
-        with self.lock:
-            if not self.connected:
-                return
-            try:
-                if self.transport == "UDP":
-                    self._drain_udp_nolock()
-                elif self.ser and self.ser.is_open:
-                    while self.ser.in_waiting >= 14:
-                        ok, rcmd, rpay = self._read_one_serial_frame_nolock(timeout_sec=0.03)
-                        if not ok:
-                            break
-                        self._dispatch_async_frame(rcmd, rpay)
-            except Exception:
-                pass
+        pass
 
     def _send_and_wait(self, cmd, payload=b"", wait_reply=True):
         if not self.connected or self._is_modbus_transport():
@@ -751,11 +717,6 @@ class ArduinoBoard:
                 return False, b""
 
     # ---- 统一对外控制 API（自动适配 4 种传输通道） ----
-    def set_potentiometer_mode(self, enabled: bool):
-        if self._is_modbus_transport():
-            return self.mb_write_coil(1, enabled)
-        return self._send_and_wait(0x80, bytes([1 if enabled else 0]), wait_reply=True)[0]
-
     def send_joints(self, q_deg, gripper_pct):
         servo_deg = np.clip(JOINT_OFFSETS + JOINT_DIRS * np.array(q_deg[:NUM_JOINTS]), 0.0, SERVO_MAX_ANGLE)
         raw_vals = [int(round(a * 100.0)) for a in servo_deg]
@@ -808,9 +769,7 @@ class ArduinoBoard:
         chs = list(data[0:5])
         dirs = list(struct.unpack("<5b", data[5:10]))
         inits = [v / 10.0 for v in struct.unpack("<5H", data[10:20])]
-        pot_map = list(data[20:24])
-        auto_wake = bool(data[24])
-        return {"ch": chs, "dir": dirs, "init": inits, "pot_map": pot_map, "auto_wake": auto_wake}
+        return {"ch": chs, "dir": dirs, "init": inits}
 
     def set_servo_config(self, cfg: dict):
         """下发硬件配置并保存至板卡 EEPROM (0x83)"""
@@ -819,14 +778,11 @@ class ArduinoBoard:
         chs = [int(max(0, min(15, x))) for x in cfg["ch"][:5]]
         dirs = [-1 if int(x) < 0 else 1 for x in cfg["dir"][:5]]
         inits10 = [int(round(max(0.0, min(SERVO_MAX_ANGLE, float(x))) * 10.0)) for x in cfg["init"][:5]]
-        pot_map = [int(max(0, min(3, x))) for x in cfg["pot_map"][:4]]
-        auto_wake = 1 if cfg.get("auto_wake", True) else 0
         payload = (
             bytes(chs)
             + struct.pack("<5b", *dirs)
             + struct.pack("<5H", *inits10)
-            + bytes(pot_map)
-            + bytes([auto_wake])
+            + bytes([0, 1, 2, 3, 0])
         )
         return self._send_and_wait(0x83, payload, wait_reply=True)[0]
 
@@ -844,9 +800,7 @@ class ArduinoBoard:
         chs = list(data[0:5])
         dirs = list(struct.unpack("<5b", data[5:10]))
         inits = [v / 10.0 for v in struct.unpack("<5H", data[10:20])]
-        pot_map = list(data[20:24])
-        auto_wake = bool(data[24])
-        return {"ch": chs, "dir": dirs, "init": inits, "pot_map": pot_map, "auto_wake": auto_wake}
+        return {"ch": chs, "dir": dirs, "init": inits}
 
     def pinMode(self, pin: int, mode: int):
         if self._is_modbus_transport():
@@ -873,7 +827,6 @@ class ArduinoBoard:
 
     def analogRead(self, pin: int):
         if self._is_modbus_transport():
-            # 14~18 对应 A0~A4 -> HR10~14
             if 14 <= int(pin) <= 18:
                 vals = self.mb_read_hr(10 + (int(pin) - 14), 1)
                 return vals[0] if vals else 0
@@ -1836,7 +1789,7 @@ class TcpCalibrationDialog(QDialog):
         lay.setSpacing(10)
 
         tip = QLabel(
-            "本窗口支持边开着边操作主界面点动或【电位器手轮】。\n"
+            "本窗口支持边开着边操作主界面点动进行实时标定。\n"
             "• 直接修改偏移/轴向/J4零位会实时刷新 3D 视口中的三色工具坐标箭头（红X / 绿Y / 蓝Z）。\n"
             "• 若不知实际尺寸，可切到下方【四点法自动标定】，用夹爪尖端从 4 个俯仰角度触碰同一尖点自动求解。"
         )
@@ -2150,16 +2103,16 @@ class TcpCalibrationDialog(QDialog):
 
 
 # =====================================================================
-# 8. ABB OmniCore FlexPendant 风格主窗口（支持外置 5 路电位器同步控制与 3D 孪生）
+# 8. ABB OmniCore FlexPendant 风格主窗口（纯上位机控制 + 3D 数字孪生）
 # =====================================================================
 
 class HardwareCalibDialog(QDialog):
-    """板卡硬件通道、方向、机械零位与电位器映射在线校准窗口（直写 Arduino EEPROM）"""
+    """板卡硬件通道、方向与机械零位在线校准窗口（直写 Arduino EEPROM）"""
 
     def __init__(self, parent_win):
         super().__init__(parent_win)
         self.parent_win = parent_win
-        self.setWindowTitle("⚙ 舵机通道、方向与电位器硬件校准 (同步 Arduino EEPROM)")
+        self.setWindowTitle("⚙ 舵机通道、方向与机械零位硬件校准 (同步 Arduino EEPROM)")
         self.setMinimumWidth(680)
 
         lay = QVBoxLayout(self)
@@ -2167,7 +2120,7 @@ class HardwareCalibDialog(QDialog):
 
         tip = QLabel(
             "• 实测默认接线：J1底座=CH15、J2大臂=CH14、J3小臂=CH13、J4腕俯仰=CH12、夹爪=CH11 (脉宽 650~2350us, 夹爪 180闭/90开)。\n"
-            "• 修改后点击【💾 写入板卡 EEPROM】立即生效且断电不丢失；可把机械臂手拖到与 3D 零位一致后点【📍 设当前姿态为机械零位】。"
+            "• 修改后点击【💾 写入板卡 EEPROM】立即生效且断电不丢失；可先点动或调整机械臂到与 3D 零位一致后点【📍 设当前姿态为机械零位】。"
         )
         tip.setWordWrap(True)
         tip.setStyleSheet("background:#F0F6FC; color:#1E3A5F; border:1px solid #BFDBFE; border-radius:6px; padding:8px;")
@@ -2208,27 +2161,12 @@ class HardwareCalibDialog(QDialog):
 
         lay.addWidget(grp1)
 
-        grp2 = QGroupBox("2. 外置电位器 (A0~A3) 对应关节与无感拖拽设置 (Uno R3 夹爪由 D13 按钮控制)")
-        g2 = QGridLayout(grp2)
-        self.pot_combos = []
-        for p_idx in range(4):
-            g2.addWidget(QLabel(f"模拟口 A{p_idx} →"), 0, p_idx * 2)
-            cb = QComboBox()
-            cb.addItems(["J1 底座", "J2 大臂", "J3 小臂", "J4 腕俯仰"])
-            cb.setCurrentIndex(p_idx)
-            g2.addWidget(cb, 0, p_idx * 2 + 1)
-            self.pot_combos.append(cb)
-
-        self.chk_auto_wake = QCheckBox("开启手拧电位器自动唤醒手动拖拽（上位机控制后拧动 A0~A3 超 5° 自动切回手拖并同步 3D）")
-        self.chk_auto_wake.setChecked(True)
-        g2.addWidget(self.chk_auto_wake, 1, 0, 1, 8)
-        lay.addWidget(grp2)
 
         btn_bar = QHBoxLayout()
         b_read = QPushButton("🔄 从板卡读取")
         b_read.clicked.connect(self.load_from_board)
         b_zero = QPushButton("📍 设当前实物姿态为机械零位")
-        b_zero.setToolTip("先把机械臂手拖到与 3D 零位一致的姿势，点击后自动将当前各轴物理角度存为软件 [0,0,0,0] 零位")
+        b_zero.setToolTip("先把机械臂调整到与 3D 零位一致的姿势，点击后自动将当前各轴物理角度存为软件 [0,0,0,0] 零位")
         b_zero.clicked.connect(self._set_current_as_zero)
         b_reset = QPushButton("↺ 恢复默认(CH15~11)")
         b_reset.clicked.connect(self._reset_defaults)
@@ -2249,9 +2187,7 @@ class HardwareCalibDialog(QDialog):
             self.ch_spins[i].setValue(int(cfg["ch"][i]))
             self.dir_combos[i].setCurrentIndex(1 if int(cfg["dir"][i]) < 0 else 0)
             self.init_spins[i].setValue(float(cfg["init"][i]))
-        for i in range(4):
-            self.pot_combos[i].setCurrentIndex(int(cfg["pot_map"][i]))
-        self.chk_auto_wake.setChecked(bool(cfg.get("auto_wake", True)))
+
 
     def load_from_board(self):
         b = self.parent_win.board
@@ -2305,7 +2241,7 @@ class HardwareCalibDialog(QDialog):
                 self.load_from_board()
                 self.parent_win._append_log("↺ 已恢复实测默认配置 (CH15~11) 并写入板卡 EEPROM")
                 return
-        self._apply_dict({"ch": [15, 14, 13, 12, 11], "dir": [1, 1, 1, 1, 1], "init": [135.0, 135.0, 135.0, 135.0, 100.0], "pot_map": [0, 1, 2, 3], "auto_wake": True})
+        self._apply_dict({"ch": [15, 14, 13, 12, 11], "dir": [1, 1, 1, 1, 1], "init": [135.0, 135.0, 135.0, 135.0, 100.0]})
 
     def _save_to_board(self):
         b = self.parent_win.board
@@ -2316,18 +2252,15 @@ class HardwareCalibDialog(QDialog):
             "ch": [s.value() for s in self.ch_spins],
             "dir": [-1 if c.currentIndex() == 1 else 1 for c in self.dir_combos],
             "init": [s.value() for s in self.init_spins],
-            "pot_map": [c.currentIndex() for c in self.pot_combos],
-            "auto_wake": self.chk_auto_wake.isChecked(),
         }
         if b.set_servo_config(cfg):
-            self.parent_win._append_log(f"💾 已写入板卡 EEPROM: CH={cfg['ch']}, DIR={cfg['dir']}, POTMAP={cfg['pot_map']}, AutoWake={cfg['auto_wake']}")
+            self.parent_win._append_log(f"💾 已写入板卡 EEPROM: CH={cfg['ch']}, DIR={cfg['dir']}, INIT={cfg['init']}")
             QMessageBox.information(self, "保存成功", "硬件通道、方向与零位配置已写入 Arduino EEPROM 并立即生效！")
         else:
             QMessageBox.warning(self, "写入失败", "控制板未应答 0x83 指令，请确认已烧录 v13.4 固件。")
 
 
 class TeachPendantWindow(QMainWindow):
-    pot_telemetry_received = Signal(object)  # thread-safe bridge from serial read to GUI
 
     ARDUINO_TEMPLATES = {
         "MOVJ (4轴 + 自定义速度 80%)": "MOVJ(25.0, 15.0, -10.0, -5.0, 80)",
@@ -2368,7 +2301,7 @@ class TeachPendantWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("ABB OmniCore FlexPendant v16.4.1 | 硬件EEPROM校准 + 电位器无感双控 + GPU PBR孪生")
+        self.setWindowTitle("ABB OmniCore FlexPendant v16.5.0 | 纯上位机控制 + 硬件EEPROM校准 + GPU PBR孪生")
         self.resize(1380, 910)
 
         self.kin = RobotKinematics()
@@ -2382,7 +2315,6 @@ class TeachPendantWindow(QMainWindow):
         self.active_frame = "Base"
         self.T_user = np.eye(4)
         self.estop_active = False
-        self.pot_mode = False
         self.op_mode = "MANUAL"
         self.runner = None
 
@@ -2398,12 +2330,6 @@ class TeachPendantWindow(QMainWindow):
         self.home_timer.setInterval(20)
         self.home_timer.timeout.connect(self._on_home_tick)
 
-        # 外置 5 路电位器串口轮询定时器 (30ms)
-        self.pot_poll_timer = QTimer(self)
-        self.pot_poll_timer.setInterval(30)
-        self.pot_poll_timer.timeout.connect(self.board.poll_incoming)
-        self.board.pot_callback = lambda adcs: self.pot_telemetry_received.emit(adcs)
-        self.pot_telemetry_received.connect(self._on_pot_telemetry)
 
         self._apply_omnicore_style()
         self._build_ui()
@@ -2439,13 +2365,6 @@ class TeachPendantWindow(QMainWindow):
             QPushButton#modeBtn {
                 background-color: #0066CC; color: white; font-weight: bold;
                 border: none; border-radius: 12px; padding: 4px 12px;
-            }
-            QPushButton#potBtn {
-                background-color: #2A2F37; color: #FDE68A; font-weight: bold;
-                border: 1px solid #D97706; border-radius: 6px; padding: 5px 12px;
-            }
-            QPushButton#potBtn:checked {
-                background-color: #D97706; color: #FFFFFF; border: 1px solid #FBBF24;
             }
             QPushButton#estopBtn {
                 background-color: #E60012; color: white; font-weight: bold; font-size: 14px;
@@ -2573,12 +2492,6 @@ class TeachPendantWindow(QMainWindow):
         self.btn_connect.clicked.connect(self._toggle_connect)
         hl.addWidget(self.btn_connect)
 
-        # 外置 5 路电位器接管开关（A0~A4 实时同步实物与 3D 数字孪生）
-        self.btn_pot_mode = QPushButton("🎛 电位器手轮: 关")
-        self.btn_pot_mode.setObjectName("potBtn")
-        self.btn_pot_mode.setCheckable(True)
-        self.btn_pot_mode.clicked.connect(self._toggle_pot_mode)
-        hl.addWidget(self.btn_pot_mode)
 
         self.lbl_status = QLabel("● 离线仿真 (Motors SIM)")
         self.lbl_status.setStyleSheet(
@@ -2658,13 +2571,13 @@ class TeachPendantWindow(QMainWindow):
         self.main_vsplit = QSplitter(Qt.Vertical)
         self.top_hsplit  = QSplitter(Qt.Horizontal)
 
-        left_box = QGroupBox("3D 数字孪生视口 (A0~A4 外置电位器实时同步实物与 3D 姿态)")
+        left_box = QGroupBox("3D 数字孪生视口 (实时同步机械臂目标姿态)")
         left_lay = QVBoxLayout(left_box)
         self.canvas3d = StudioRobotViewport()
         left_lay.addWidget(self.canvas3d)
         self.top_hsplit.addWidget(left_box)
 
-        right_box = QGroupBox("点动示教 & 外置 5 路电位器 (A0~A4) 映射面板")
+        right_box = QGroupBox("点动示教 & 夹爪控制面板")
         rl = QVBoxLayout(right_box)
 
         frame_lay = QHBoxLayout()
@@ -2681,7 +2594,7 @@ class TeachPendantWindow(QMainWindow):
         b_tcp.setToolTip("打开工具坐标系 (TCP) 标定窗口：支持四点法自动标定、三轴方向模板与 J1~J4 防撞软限位")
         frame_lay.addWidget(b_tcp)
         b_hw = QPushButton("⚙ 硬件校准"); b_hw.clicked.connect(self._open_hw_calibration)
-        b_hw.setToolTip("在线修改 PCA9685 通道(CH15~11)、舵机方向、机械零位与 A0~A3 电位器映射并写入 EEPROM")
+        b_hw.setToolTip("在线修改 PCA9685 通道(CH15~11)、舵机方向与机械零位并写入 EEPROM")
         frame_lay.addWidget(b_hw)
         b_user = QPushButton("标定用户系"); b_user.clicked.connect(self._set_user_frame)
         frame_lay.addWidget(b_user)
@@ -2712,22 +2625,11 @@ class TeachPendantWindow(QMainWindow):
             jg.addWidget(bm, row, col + 1)
             self.jog_buttons.append((bp, bm))
 
-        lbl_dof_note = QLabel("通电即可手拖 A0~A3 + D13夹爪\n拧动电位器自动同步3D模型")
+        lbl_dof_note = QLabel("纯上位机控制模式 (已禁用电位器)\n支持 D13 物理按钮与界面夹爪控制")
         lbl_dof_note.setAlignment(Qt.AlignCenter)
-        lbl_dof_note.setStyleSheet("color:#92400E; font-size:11px; background:#FFFBEB; border:1px dashed #F59E0B; border-radius:5px; padding:3px;")
+        lbl_dof_note.setStyleSheet("color:#065F46; font-size:11px; background:#ECFDF5; border:1px dashed #10B981; border-radius:5px; padding:3px;")
         jg.addWidget(lbl_dof_note, 2, 2, 1, 2)
         rl.addLayout(jg)
-
-        # 外置 5 路电位器通道反向与实时 ADC 监控栏
-        pot_bar = QHBoxLayout()
-        pot_bar.addWidget(QLabel("电位器反向:"))
-        self.pot_inv_checks = []
-        for idx, name in enumerate(["A0(J1)", "A1(J2)", "A2(J3)", "A3(J4)", "夹爪反向"]):
-            cb = QCheckBox(name)
-            self.pot_inv_checks.append(cb)
-            pot_bar.addWidget(cb)
-        pot_bar.addStretch()
-        rl.addLayout(pot_bar)
 
         gl = QHBoxLayout()
         gl.addWidget(QLabel("夹爪开合 (CH11):"))
@@ -2741,13 +2643,10 @@ class TeachPendantWindow(QMainWindow):
 
         self.lbl_pose = QLabel()
         self.lbl_joints = QLabel()
-        self.lbl_pot_adc = QLabel("电位器同步 | A0:---  A1:---  A2:---  A3:---  夹爪:--- (连板后手拧即同步)")
         self.lbl_pose.setStyleSheet("font-family: Consolas; color: #0052A3; background:#F0F6FC; padding:4px 8px; border:1px solid #BFDBFE; border-radius:4px;")
         self.lbl_joints.setStyleSheet("font-family: Consolas; color: #065F46; background:#ECFDF5; padding:4px 8px; border:1px solid #A7F3D0; border-radius:4px;")
-        self.lbl_pot_adc.setStyleSheet("font-family: Consolas; color: #92400E; background:#FFFBEB; padding:4px 8px; border:1px solid #FDE68A; border-radius:4px;")
         rl.addWidget(self.lbl_pose)
         rl.addWidget(self.lbl_joints)
-        rl.addWidget(self.lbl_pot_adc)
 
         self.top_hsplit.addWidget(right_box)
         self.top_hsplit.setSizes([660, 580])
@@ -2790,7 +2689,7 @@ class TeachPendantWindow(QMainWindow):
         self.txt_log = QTextEdit()
         self.txt_log.setReadOnly(True)
         self.txt_log.setFont(QFont("Consolas", 9))
-        self.txt_log.setPlaceholderText("程序指针日志、电位器示教状态、逐轴回零进度与 PLC 读写反馈...")
+        self.txt_log.setPlaceholderText("程序指针日志、控制板连接状态、逐轴回零进度与 PLC 读写反馈...")
         ed_split.addWidget(self.txt_log)
         ed_split.setSizes([800, 440])
         pl.addWidget(ed_split)
@@ -2824,73 +2723,6 @@ class TeachPendantWindow(QMainWindow):
 
         body_h.addWidget(ws, stretch=1)
         outer_v.addLayout(body_h, stretch=1)
-
-    # ================= 外置 5 路电位器接管与 3D 孪生实时刷新 =================
-    def _toggle_pot_mode(self):
-        want_enable = self.btn_pot_mode.isChecked()
-        if want_enable:
-            if not self.board.connected:
-                self.btn_pot_mode.setChecked(False)
-                QMessageBox.warning(self, "未连接控制器", "请先在顶部通过 USB 串口或以太网 UDP 连接 R3 控制器，再开启外置电位器手轮模式。")
-                return
-            self._stop_program()
-            self._stop_homing()
-            self._stop_jog()
-            self.estop_active = False
-            ok = self.board.set_potentiometer_mode(True)
-            if not ok:
-                self.btn_pot_mode.setChecked(False)
-                QMessageBox.warning(self, "通信超时", "R3 未响应电位器模式指令，请确认已烧录 v13 版固件。")
-                return
-            self.pot_mode = True
-            self.btn_pot_mode.setText("🎛 电位器手轮: 锁定 (A0~A3)")
-            self.pot_poll_timer.start()
-            self._set_status_pill("🎛 电位器手轮接管中 (A0~A4 同步3D)", "#92400E", "#FDE68A")
-            self._append_log("🎛 已开启外置 5 路电位器同步控制 (A0~A4 -> 舵机 + 3D数字孪生)")
-        else:
-            self._disable_pot_mode_ui()
-
-    def _disable_pot_mode_ui(self):
-        if not self.board.connected or self.board._is_modbus_transport():
-            self.pot_poll_timer.stop()
-        if self.board.connected and self.pot_mode:
-            self.board.set_potentiometer_mode(False)
-        self.pot_mode = False
-        self.btn_pot_mode.setChecked(False)
-        self.btn_pot_mode.setText("🎛 电位器手轮: 关")
-        self.lbl_pot_adc.setText("电位器同步 | 上位机接管中 (手拧 A0~A3 超 5° 自动唤醒拖拽)")
-        if self.board.connected and not self.estop_active:
-            self._set_status_pill("● 电机 ON (上位机接管)", "#064E3B", "#6EE7B7")
-
-    def _on_pot_telemetry(self, adcs):
-        """收到控制板回传的归一化 A0~A3 + 夹爪模拟量 (0~1023)，实时同步 3D 孪生姿态"""
-        if self.estop_active or self._is_homing() or (self.runner and self.runner.isRunning()) or self.jog_axis is not None:
-            return
-        tag = "手轮锁定" if self.pot_mode else "自动手拖"
-        grip_pct_disp = int(round(adcs[4] * 100.0 / max(1023.0, float(self.board.adc_max))))
-        self.lbl_pot_adc.setText(
-            f"电位器[{tag}] | A0:{adcs[0]:4d}  A1:{adcs[1]:4d}  A2:{adcs[2]:4d}  A3:{adcs[3]:4d}  夹爪:{grip_pct_disp:3d}%"
-        )
-        if not self.pot_mode:
-            self._set_status_pill("🎛 电位器手拖同步中 (A0~A3 + D13)", "#92400E", "#FDE68A")
-        q_new = self.q_curr.copy()
-        adc_max = max(1023.0, float(self.board.adc_max))
-        adc_max_i = int(round(adc_max))
-        for i in range(NUM_JOINTS):
-            raw_adc = (adc_max_i - adcs[i]) if self.pot_inv_checks[i].isChecked() else adcs[i]
-            servo_deg = (raw_adc / adc_max) * SERVO_MAX_ANGLE
-            kin_deg = (servo_deg - JOINT_OFFSETS[i]) * JOINT_DIRS[i]
-            q_new[i] = np.clip(kin_deg, JOINT_LIMITS[i, 0], JOINT_LIMITS[i, 1])
-
-        raw_g = (adc_max_i - adcs[4]) if self.pot_inv_checks[4].isChecked() else adcs[4]
-        new_grip = int(round((raw_g / adc_max) * 100.0))
-
-        self.q_curr = q_new
-        self.gripper_pct = new_grip
-        self.slider_grip.blockSignals(True)
-        self.slider_grip.setValue(new_grip)
-        self.slider_grip.blockSignals(False)
-        self._update_all_displays()
 
     # ================= OmniCore 视图切换与模式 =================
     def _switch_view(self, mode):
@@ -3061,10 +2893,7 @@ class TeachPendantWindow(QMainWindow):
                 self.slider_grip.setValue(self.gripper_pct)
                 self.slider_grip.blockSignals(False)
                 self._update_all_displays()
-                mode_str = "电位器手拖模式" if (flags_rt & 0x02) else "上位机接管模式"
-                self._append_log(f"🔄 已读取实物实时姿态同步 3D: J={[round(x,1) for x in self.q_curr]}, 夹爪={self.gripper_pct}% ({mode_str})")
-            if not self.board._is_modbus_transport():
-                self.pot_poll_timer.start()
+                self._append_log(f"🔄 已读取实物实时姿态同步 3D: J={[round(x,1) for x in self.q_curr]}, 夹爪={self.gripper_pct}% (上位机接管模式)")
         except Exception as e:
             self.combo_r3_mode.setEnabled(True)
             QMessageBox.critical(self, "连接失败", str(e))
@@ -3145,8 +2974,6 @@ class TeachPendantWindow(QMainWindow):
         self._stop_program()
         self._stop_jog()
         self._stop_homing()
-        if self.pot_mode:
-            self._disable_pot_mode_ui()
         self.estop_active = False
         if hasattr(self, "btn_estop"):
             self.btn_estop.setText("急 停 E-STOP")
@@ -3278,13 +3105,10 @@ class TeachPendantWindow(QMainWindow):
         self._update_all_displays()
 
     def _start_jog(self, axis_idx, direction):
-        if self.pot_mode:
-            QMessageBox.information(self, "电位器接管中", "当前正由外置电位器 (A0~A4) 控制，请先关闭顶部[电位器手轮]开关再使用软件点动。")
-            return
         if self.estop_active or self._is_homing() or (self.runner and self.runner.isRunning()):
             return
         self.jog_axis, self.jog_dir = axis_idx, direction
-        if self.board.connected and not self.pot_mode:
+        if self.board.connected:
             self._set_status_pill("● 电机 ON (上位机点动接管)", "#064E3B", "#6EE7B7")
         self._on_jog_tick()
         self.jog_timer.start()
@@ -3342,12 +3166,12 @@ class TeachPendantWindow(QMainWindow):
 
     def _on_gripper_changed(self, val):
         self.gripper_pct = val
-        if not self.pot_mode and not self.estop_active and not self._is_homing() and not (self.runner and self.runner.isRunning()):
+        if not self.estop_active and not self._is_homing() and not (self.runner and self.runner.isRunning()):
             self._sync_to_hardware()
             self._update_all_displays()
 
     def _sync_to_hardware(self):
-        if self.board.connected and not self.estop_active and not self.pot_mode:
+        if self.board.connected and not self.estop_active:
             self.board.send_joints(self.q_curr, self.gripper_pct)
 
     # ================= 程序指针 (PP) 与指令插入/运行 =================
@@ -3428,8 +3252,6 @@ class TeachPendantWindow(QMainWindow):
         return xyz_list
 
     def _run_program(self, loop=False, custom_code=None, line_offset=0):
-        if self.pot_mode:
-            self._disable_pot_mode_ui()
         if self._is_homing():
             QMessageBox.information(self, "正在回零", "请等待逐轴回零完成，或点击[停止/急停]中止回零。")
             return
@@ -3546,7 +3368,6 @@ class TeachPendantWindow(QMainWindow):
         )
 
     def closeEvent(self, event):
-        self.pot_poll_timer.stop()
         self._stop_homing()
         self._stop_program()
         self.canvas3d.shutdown()

@@ -1,5 +1,5 @@
 /*
- * NexusArm ESP32-S3 Controller Node v4 (C++ Studio Companion)
+ * NexusArm ESP32-S3 Controller Node v4.1 (Sketch folder & file aligned)
  * Pinout:
  *  - I2C PCA9685 : SDA = GPIO 8, SCL = GPIO 9 (0x40)
  *  - W5500 SPI   : SCLK = GPIO 4, MISO = GPIO 5, MOSI = GPIO 6, SCS = GPIO 10

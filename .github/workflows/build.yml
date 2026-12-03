@@ -1,0 +1,68 @@
+name: Build NexusArm Studio (C++) & ESP32-S3 Firmware
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ "**" ]
+  workflow_dispatch:
+
+jobs:
+  build-windows-cpp-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup CMake
+        uses: jwlawson/actions-setup-cmake@v2
+        with:
+          cmake-version: "3.28"
+
+      - name: Configure and build C++ Studio (Release x64)
+        working-directory: desktop_studio_cpp
+        run: |
+          cmake -B build -A x64
+          cmake --build build --config Release
+
+      - name: Stage Windows C++ EXE artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path staged_exe
+          Copy-Item "desktop_studio_cpp/build/Release/NexusArmStudio.exe" -Destination "staged_exe/NexusArmStudio.exe"
+          $mb = [math]::Round((Get-Item "staged_exe/NexusArmStudio.exe").Length / 1MB, 2)
+          Write-Host "Built C++ NexusArmStudio.exe size: $mb MB"
+
+      - name: Upload Windows C++ EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexusArmStudio-Windows-x64-CPP
+          path: staged_exe/NexusArmStudio.exe
+
+  compile-esp32s3-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Arduino CLI
+        uses: arduino/setup-arduino-cli@v1
+
+      - name: Configure ESP32 core & install libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install "Adafruit PWM Servo Driver Library"
+          arduino-cli lib install "Ethernet"
+
+      - name: Compile ESP32-S3 sketch
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 esp32s3_node/nexus_esp32s3.ino --output-dir build_esp32s3
+
+      - name: Upload ESP32-S3 firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexusArm-ESP32S3-Firmware-CPP
+          path: build_esp32s3/*.bin

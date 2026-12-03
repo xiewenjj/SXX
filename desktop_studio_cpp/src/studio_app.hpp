@@ -1,5 +1,9 @@
 #pragma once
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include "kinematics.hpp"
 #include "transport.hpp"
 
@@ -8,6 +12,7 @@
 #include <string>
 #include <vector>
 #include <windows.h>
+#include <commctrl.h>
 
 struct MotionStep {
     JointAngles4 q;

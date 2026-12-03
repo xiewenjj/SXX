@@ -1,8 +1,10 @@
 #include "studio_app.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <sstream>
 
 namespace {
@@ -38,12 +40,15 @@ std::string trimCopy(const std::string& s) {
 }
 
 std::string getWindowTextUtf8(HWND h) {
-    if (!h) return "";
-    const int len = GetWindowTextLengthA(h);
-    std::string out(static_cast<size_t>(std::max(0, len)), '\0');
-    if (len > 0) {
-        GetWindowTextA(h, &out[0], len + 1);
+    if (!h) {
+        return "";
     }
+    const int len = GetWindowTextLengthA(h);
+    if (len <= 0) {
+        return "";
+    }
+    std::string out(static_cast<size_t>(len), '\0');
+    GetWindowTextA(h, &out[0], len + 1);
     return out;
 }
 } // namespace
@@ -65,7 +70,7 @@ int NexusArmCppApp::run(HINSTANCE hInstance, int nCmdShow) {
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = &NexusArmCppApp::wndProc;
     wc.hInstance = hInstance_;
-    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hCursor = LoadCursorA(nullptr, MAKEINTRESOURCEA(32512)); // IDC_ARROW
     wc.hbrBackground = CreateSolidBrush(RGB(15, 23, 42));
     wc.lpszClassName = "NexusArmCppStudioWnd";
     RegisterClassExA(&wc);
@@ -73,7 +78,7 @@ int NexusArmCppApp::run(HINSTANCE hInstance, int nCmdShow) {
     hwnd_ = CreateWindowExA(
         0,
         wc.lpszClassName,
-        "NexusArm Studio C++ v4.0 (Win32 + UDP W5500 + I2C SDA=8/SCL=9)",
+        "NexusArm Studio C++ v4.5 (Win32 + UDP W5500 + I2C SDA=8/SCL=9)",
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
@@ -140,7 +145,7 @@ void NexusArmCppApp::createControls(HWND hwnd) {
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SLIDER_J1 + i)), hInstance_, nullptr);
         SendMessageA(hSliders_[i], TBM_SETRANGE, TRUE, MAKELPARAM(-1350, 1350));
         SendMessageA(hSliders_[i], TBM_SETPOS, TRUE, 0);
-        hAngleLabels_[i] = CreateWindowExA(0, "STATIC", "0.0°",
+        hAngleLabels_[i] = CreateWindowExA(0, "STATIC", "0.0 deg",
             WS_CHILD | WS_VISIBLE | SS_RIGHT, 0, 0, 10, 10, hwnd, nullptr, hInstance_, nullptr);
     }
 
@@ -169,13 +174,7 @@ void NexusArmCppApp::createControls(HWND hwnd) {
         WS_CHILD | WS_VISIBLE | LBS_NOTIFY | WS_VSCROLL, 0, 0, 10, 10, hwnd, reinterpret_cast<HMENU>(ID_LIST_PTS), hInstance_, nullptr);
 
     hEditScript_ = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT",
-        "HOME 1.0
-GRIP 80
-MOVJ 15, -25, 35, -30, 1.0
-MOVL 0, -30, 45, -25, 1.1
-GRIP 15
-PAUSE 0.4
-HOME 1.0",
+        "HOME 1.0\r\nGRIP 80\r\nMOVJ 15, -25, 35, -30, 1.0\r\nMOVL 0, -30, 45, -25, 1.1\r\nGRIP 15\r\nPAUSE 0.4\r\nHOME 1.0",
         WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL, 0, 0, 10, 10, hwnd, nullptr, hInstance_, nullptr);
     hBtnRunSeq_ = CreateWindowExA(0, "BUTTON", "运行序列",
         WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10, hwnd, reinterpret_cast<HMENU>(ID_BTN_RUN_SEQ), hInstance_, nullptr);
@@ -188,8 +187,7 @@ HOME 1.0",
         WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10, hwnd, reinterpret_cast<HMENU>(ID_BTN_SEND_RAW), hInstance_, nullptr);
 
     hEditLog_ = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT",
-        "就绪 | I2C: SDA=GPIO8, SCL=GPIO9 (0x40) | W5500 SPI: SCLK=4, MISO=5, MOSI=6, SCS=10
-",
+        "Ready | I2C: SDA=GPIO8, SCL=GPIO9 (0x40) | W5500 SPI: SCLK=4, MISO=5, MOSI=6, SCS=10\r\n",
         WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY | WS_VSCROLL, 0, 0, 10, 10, hwnd, nullptr, hInstance_, nullptr);
 }
 
@@ -214,11 +212,11 @@ void NexusArmCppApp::layoutControls(int w, int h) {
     for (int i = 0; i < 4; ++i) {
         const int row_y = y_base + i * 28;
         MoveWindow(hSliders_[i], pad + 82, row_y, left_w - 148, 24, TRUE);
-        MoveWindow(hAngleLabels_[i], pad + left_w - 60, row_y + 3, 60, 20, TRUE);
+        MoveWindow(hAngleLabels_[i], pad + left_w - 64, row_y + 3, 64, 20, TRUE);
     }
     const int grip_y = y_base + 4 * 28;
     MoveWindow(hSliderGrip_, pad + 82, grip_y, left_w - 148, 24, TRUE);
-    MoveWindow(hGripLabel_, pad + left_w - 60, grip_y + 3, 60, 20, TRUE);
+    MoveWindow(hGripLabel_, pad + left_w - 64, grip_y + 3, 64, 20, TRUE);
 
     int ry = top_h + pad * 2;
     MoveWindow(hEditDur_, right_x, ry, 72, 26, TRUE);
@@ -276,7 +274,6 @@ void NexusArmCppApp::renderViewportDoubleBuffered(HDC hdc, int w, int h) const {
     const double max_r = kin_.params().upper_l + kin_.params().fore_l + kin_.params().wrist_l + 60.0;
     const double scale = std::min((mid - 30) * 0.85, (vh - 50) * 0.72) / std::max(1.0, max_r);
 
-    // 侧立面 R-Z
     const int base_x = static_cast<int>(mid * 0.34);
     const int base_y = static_cast<int>(vh * 0.80);
     HPEN arm_pen = CreatePen(PS_SOLID, 3, RGB(56, 189, 248));
@@ -288,7 +285,6 @@ void NexusArmCppApp::renderViewportDoubleBuffered(HDC hdc, int w, int h) const {
         LineTo(mem_dc, static_cast<int>(base_x + r1 * scale), static_cast<int>(base_y - fk.joints[i + 1].z * scale));
     }
 
-    // 俯视图 X-Y
     const int pcx = mid + (vw - mid) / 2;
     const int pcy = vh / 2 + 6;
     HPEN xy_pen = CreatePen(PS_SOLID, 3, RGB(52, 211, 153));
@@ -300,8 +296,8 @@ void NexusArmCppApp::renderViewportDoubleBuffered(HDC hdc, int w, int h) const {
 
     SetBkMode(mem_dc, TRANSPARENT);
     SetTextColor(mem_dc, RGB(226, 232, 240));
-    char hdr[160];
-    std::snprintf(hdr, sizeof(hdr), "ELEVATION R-Z (Pitch %.1f°) | PLAN X-Y (Grip %.0f%%) | TCP (%.1f, %.1f, %.1f)",
+    char hdr[180];
+    std::snprintf(hdr, sizeof(hdr), "ELEVATION R-Z (Pitch %.1f) | PLAN X-Y (Grip %.0f%%) | TCP (%.1f, %.1f, %.1f)",
                   fk.pitch_deg, grip_now_, fk.tcp.x, fk.tcp.y, fk.tcp.z);
     TextOutA(mem_dc, 12, 10, hdr, static_cast<int>(std::strlen(hdr)));
 
@@ -361,7 +357,7 @@ void NexusArmCppApp::queueCartMove(const JointAngles4& q_goal, double grip_goal,
     std::vector<JointAngles4> pts;
     std::string reason;
     if (!kin_.planCartesianMinJerk(q_now_, q_goal, dur_s, limits_, pts, reason)) {
-        appendLog("WARN " + reason + " -> 回退关节平滑插补");
+        appendLog("WARN " + reason + " -> fallback MOVJ");
         queueJointMove(q_goal, g1, dur_s);
         return;
     }
@@ -392,14 +388,14 @@ void NexusArmCppApp::triggerHome(double dur_s) {
         const double s = ArmKinematicsEngine::minJerkAlpha(static_cast<double>(i + 1) / static_cast<double>(n));
         motion_queue_.push_back(MotionStep{final_pts[i], (1.0 - s) * grip_now_ + s * grip_home_});
     }
-    appendLog("已排队安全回零轨迹");
+    appendLog("Queued safe HOME trajectory");
 }
 
 void NexusArmCppApp::triggerEstop() {
     stopSequence();
     motion_queue_.clear();
     udp_.sendCommand("ESTOP");
-    appendLog("已发送 ESTOP 急停指令");
+    appendLog("Sent ESTOP command");
 }
 
 void NexusArmCppApp::startSequence() {
@@ -416,7 +412,7 @@ void NexusArmCppApp::startSequence() {
     }
     script_pc_ = 0;
     script_running_ = !script_lines_.empty();
-    appendLog(script_running_ ? "序列开始执行" : "序列为空");
+    appendLog(script_running_ ? "Sequence started" : "Sequence empty");
 }
 
 void NexusArmCppApp::stopSequence() {
@@ -429,7 +425,7 @@ void NexusArmCppApp::pumpScriptLine() {
     }
     if (script_pc_ >= script_lines_.size()) {
         script_running_ = false;
-        appendLog("序列执行完成");
+        appendLog("Sequence finished");
         return;
     }
 
@@ -485,7 +481,7 @@ void NexusArmCppApp::captureWaypoint() {
     std::snprintf(item, sizeof(item), "%s [%.1f, %.1f, %.1f, %.1f] G=%.0f%%",
                   name, q_now_[0], q_now_[1], q_now_[2], q_now_[3], grip_now_);
     SendMessageA(hListPts_, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
-    appendLog(std::string("已记录点位 ") + name);
+    appendLog(std::string("Captured waypoint ") + name);
 }
 
 void NexusArmCppApp::insertWaypointToScript() {
@@ -495,9 +491,7 @@ void NexusArmCppApp::insertWaypointToScript() {
     }
     const auto& wp = waypoints_[static_cast<size_t>(sel)];
     char buf[160];
-    std::snprintf(buf, sizeof(buf), "
-MOVJ %.2f, %.2f, %.2f, %.2f, %.1f
-GRIP %.1f",
+    std::snprintf(buf, sizeof(buf), "\r\nMOVJ %.2f, %.2f, %.2f, %.2f, %.1f\r\nGRIP %.1f",
                   wp.q[0], wp.q[1], wp.q[2], wp.q[3], default_dur_, wp.grip_pct);
     const int end_len = GetWindowTextLengthA(hEditScript_);
     SendMessageA(hEditScript_, EM_SETSEL, end_len, end_len);
@@ -510,7 +504,7 @@ void NexusArmCppApp::applyNvsConfig() {
         j4_zero_ = std::stod(trimCopy(getWindowTextUtf8(hEditJ4Zero_)));
         grip_home_ = std::stod(trimCopy(getWindowTextUtf8(hEditGripHome_)));
     } catch (...) {
-        appendLog("ERR 参数解析失败");
+        appendLog("ERR invalid NVS parameters");
         return;
     }
     char c1[64], c2[64], c3[64];
@@ -520,7 +514,7 @@ void NexusArmCppApp::applyNvsConfig() {
     udp_.sendCommand(c1);
     udp_.sendCommand(c2);
     udp_.sendCommand(c3);
-    appendLog("已下发 NVS 校准参数");
+    appendLog("Sent NVS calibration parameters");
 }
 
 void NexusArmCppApp::syncSlidersFromState() {
@@ -528,7 +522,7 @@ void NexusArmCppApp::syncSlidersFromState() {
     for (int i = 0; i < 4; ++i) {
         SendMessageA(hSliders_[i], TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(q_now_[i] * 10.0)));
         char buf[32];
-        std::snprintf(buf, sizeof(buf), "%.1f°", q_now_[i]);
+        std::snprintf(buf, sizeof(buf), "%.1f deg", q_now_[i]);
         SetWindowTextA(hAngleLabels_[i], buf);
     }
     SendMessageA(hSliderGrip_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(grip_now_)));
@@ -632,12 +626,12 @@ LRESULT NexusArmCppApp::handleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                     const bool ok = udp_.connectNode(host, port, [this](const std::string& line) {
                         appendLog("RX <- " + line);
                     });
-                    appendLog(ok ? ("已连接 W5500 UDP: " + host) : ("连接失败: " + host));
+                    appendLog(ok ? ("Connected W5500 UDP: " + host) : ("Connect failed: " + host));
                     return 0;
                 }
                 case ID_BTN_DISCONNECT:
                     udp_.disconnectNode();
-                    appendLog("已断开 UDP 连接");
+                    appendLog("Disconnected UDP");
                     return 0;
                 case ID_BTN_STATUS:
                     udp_.sendCommand("STATUS");
@@ -662,7 +656,7 @@ LRESULT NexusArmCppApp::handleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                     return 0;
                 case ID_BTN_STOP_SEQ:
                     stopSequence();
-                    appendLog("已停止序列");
+                    appendLog("Sequence stopped");
                     return 0;
                 case ID_BTN_SEND_RAW: {
                     const std::string cmd = trimCopy(getWindowTextUtf8(hEditRawCmd_));

@@ -21,15 +21,30 @@ jobs:
 
       - name: Configure and build C++ Studio (Release x64)
         working-directory: desktop_studio_cpp
+        shell: pwsh
         run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = $null
+          if (Test-Path $vswhere) {
+            $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          }
+          if ($vsPath) {
+            $devCmd = Join-Path $vsPath "Common7\Tools\VsDevCmd.bat"
+            if (Test-Path $devCmd) {
+              cmd /c "`"$devCmd`" -arch=x64 -host_arch=x64 && cmake -B build -A x64 && cmake --build build --config Release"
+              if ($LASTEXITCODE -eq 0) { exit 0 }
+            }
+          }
+          cmake -B build
           cmake --build build --config Release
 
       - name: Stage Windows C++ EXE artifact
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path staged_exe
-          Copy-Item "desktop_studio_cpp/build/Release/NexusArmStudio.exe" -Destination "staged_exe/NexusArmStudio.exe"
+          $exe = Get-ChildItem -Path "desktop_studio_cpp/build" -Filter "NexusArmStudio.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "NexusArmStudio.exe not found" }
+          Copy-Item $exe.FullName -Destination "staged_exe/NexusArmStudio.exe"
           $mb = [math]::Round((Get-Item "staged_exe/NexusArmStudio.exe").Length / 1MB, 2)
           Write-Host "Built C++ NexusArmStudio.exe size: $mb MB"
 
@@ -44,12 +59,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Ensure Arduino sketch matches folder name
-        run: |
-          if [ -f "esp32s3_node/nexus_esp32s3.ino" ] && [ ! -f "esp32s3_node/esp32s3_node.ino" ]; then
-            cp esp32s3_node/nexus_esp32s3.ino esp32s3_node/esp32s3_node.ino
-          fi
 
       - name: Install Arduino CLI
         uses: arduino/setup-arduino-cli@v1

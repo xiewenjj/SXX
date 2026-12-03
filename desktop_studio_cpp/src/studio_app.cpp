@@ -42,7 +42,7 @@ std::string getWindowTextUtf8(HWND h) {
     const int len = GetWindowTextLengthA(h);
     std::string out(static_cast<size_t>(std::max(0, len)), '\0');
     if (len > 0) {
-        GetWindowTextA(h, out.data(), len + 1);
+        GetWindowTextA(h, &out[0], len + 1);
     }
     return out;
 }
@@ -376,16 +376,22 @@ void NexusArmCppApp::queueCartMove(const JointAngles4& q_goal, double grip_goal,
 void NexusArmCppApp::triggerHome(double dur_s) {
     stopSequence();
     motion_queue_.clear();
+    JointAngles4 cursor_q = q_now_;
     for (int j : {3, 2, 1, 0}) {
-        JointAngles4 step_q = q_now_;
+        JointAngles4 step_q = cursor_q;
         step_q[static_cast<size_t>(j)] = 0.0;
-        const auto pts = kin_.planJointMinJerk(q_now_, step_q, dur_s * 0.55, limits_);
+        const auto pts = kin_.planJointMinJerk(cursor_q, step_q, dur_s * 0.55, limits_);
         for (const auto& pt : pts) {
             motion_queue_.push_back(MotionStep{pt, grip_now_});
         }
-        q_now_ = step_q;
+        cursor_q = step_q;
     }
-    queueJointMove(JointAngles4{0.0, 0.0, 0.0, 0.0}, grip_home_, dur_s * 0.55);
+    const auto final_pts = kin_.planJointMinJerk(cursor_q, JointAngles4{0.0, 0.0, 0.0, 0.0}, dur_s * 0.55, limits_);
+    const size_t n = std::max<size_t>(1, final_pts.size());
+    for (size_t i = 0; i < final_pts.size(); ++i) {
+        const double s = ArmKinematicsEngine::minJerkAlpha(static_cast<double>(i + 1) / static_cast<double>(n));
+        motion_queue_.push_back(MotionStep{final_pts[i], (1.0 - s) * grip_now_ + s * grip_home_});
+    }
     appendLog("已排队安全回零轨迹");
 }
 

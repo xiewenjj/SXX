@@ -1,12 +1,27 @@
-# NexusArm Studio (C++17 重构版)
+# ArmUI - ESP32-S3 Robotic Arm Host (Windows EXE)
 
-## 硬件引脚配置
-- **I2C (PCA9685)**: `SDA = GPIO 8`，`SCL = GPIO 9`，地址 `0x40`
-- **W5500 以太网模块**: `SCLK = GPIO 4`，`MISO = GPIO 5`，`MOSI = GPIO 6`，`SCS = GPIO 10`
+Win32 + WinHTTP, single binary, no third-party deps.
 
-## C++17 源码结构
-- `desktop_studio_cpp/CMakeLists.txt` — CMake 构建脚本
-- `desktop_studio_cpp/src/main.cpp` — Win32 程序入口
-- `desktop_studio_cpp/src/kinematics.hpp` / `kinematics.cpp` — 正运动学、最小加加速度关节轨迹与笛卡尔空间逆解规划
-- `desktop_studio_cpp/src/transport.hpp` / `transport.cpp` — Winsock2 UDP 异步收发客户端
-- `desktop_studio_cpp/src/studio_app.hpp` / `studio_app.cpp` — 双缓冲 R-Z/X-Y 视口、滑块/夹爪控制、点位抓取、脚本序列与 NVS 参数下发
+## Control panel
+- TCP/IP connect (default 192.168.1.100:80)
+- 6x servo sliders (0-180), speed 1-100%, Home / Stop
+- Operation log
+
+## RAPID program panel (PSRAM)
+- Editor + Upload / Run / Pause / Resume / Step / Stop
+- Teach insert: POST /api/teach -> "MoveJ a1,...,a6, vS"
+- 500ms polling /api/program/status (state / line / error / psram)
+
+Supported instructions:
+MoveJ, WaitTime, SetDO, WaitDI,
+ModbusWrite (COIL/REG), WaitModbus (COIL/REG/IN),
+TcpSend, TcpRecv, Label, Jump. Comment: "!"
+
+## Build locally (MSVC)
+cl /EHsc /std:c++17 /O2 /MT /DUNICODE /D_UNICODE main.cpp /Fe:ArmUI.exe /link /SUBSYSTEM:WINDOWS comctl32.lib winhttp.lib user32.lib gdi32.lib shell32.lib
+
+## Cloud build
+Push to main -> Actions -> Artifacts -> ArmUI.exe
+
+## Firmware NOTE
+Requires firmware with program engine (PSRAM). Arduino IDE: Tools -> PSRAM -> OPI PSRAM.

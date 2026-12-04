@@ -8,6 +8,7 @@
 #include <vector>
 #include <thread>
 #include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
@@ -59,44 +60,83 @@ int g_port=80, g_speedVal=50;
 
 struct ProgInfo { int state=-1,line=-1,total=-1,psram=0; std::wstring err; };
 ProgInfo g_pi;
-char g_teach[128] = {0};
+std::mutex g_piLock;
 
 // ================= HTTP =================
-std::string HttpReq(const std::wstring& host, int port, const std::wstring& path,
-                    const std::wstring& method, const std::string& body, int tmo=3000) {
-    std::string out;
-    HINTERNET hS = WinHttpOpen(L"ArmUI/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+struct HttpResult {
+    bool ok = false;
+    DWORD status = 0;
+    std::string body;
+    std::wstring err;
+};
+
+static std::wstring WinErrText(DWORD e) {
+    if (e == ERROR_WINHTTP_TIMEOUT)                 return L"\u8d85\u65f6";
+    if (e == ERROR_WINHTTP_CANNOT_CONNECT)          return L"\u65e0\u6cd5\u8fde\u63a5(\u7aef\u53e3\u672a\u76d1\u542c\u6216\u4e0d\u53ef\u8fbe)";
+    if (e == ERROR_WINHTTP_NAME_NOT_RESOLVED)       return L"IP \u65e0\u6cd5\u89e3\u6790";
+    if (e == ERROR_WINHTTP_CONNECTION_ERROR)        return L"\u8fde\u63a5\u88ab\u62d2\u7edd";
+    if (e == ERROR_WINHTTP_INVALID_SERVER_RESPONSE) return L"\u670d\u52a1\u5668\u54cd\u5e94\u65e0\u6548";
+    if (e == ERROR_WINHTTP_SECURE_FAILURE)          return L"TLS \u5931\u8d25";
+    wchar_t b[128];
+    swprintf_s(b, L"WinHTTP \u9519\u8bef %lu", e);
+    return b;
+}
+
+HttpResult HttpReqEx(const std::wstring& host, int port, const std::wstring& path,
+                     const std::wstring& method, const std::string& body, int tmo=3000) {
+    HttpResult hr;
+    HINTERNET hS = WinHttpOpen(L"ArmUI/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if(!hS) return out;
+    if(!hS) { hr.err = L"WinHttpOpen \u5931\u8d25"; return hr; }
     WinHttpSetTimeouts(hS, tmo, tmo, tmo, tmo);
+
     HINTERNET hC = WinHttpConnect(hS, host.c_str(), (INTERNET_PORT)port, 0);
-    if(!hC){ WinHttpCloseHandle(hS); return out; }
+    if(!hC) { hr.err = L"WinHttpConnect \u5931\u8d25"; WinHttpCloseHandle(hS); return hr; }
+
     HINTERNET hR = WinHttpOpenRequest(hC, method.c_str(), path.c_str(), NULL,
         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0);
-    if(!hR){ WinHttpCloseHandle(hC); WinHttpCloseHandle(hS); return out; }
-    std::wstring hdrs = L"Content-Type: application/json\r\n";
-    BOOL ok = WinHttpSendRequest(hR, hdrs.c_str(), (DWORD)-1L,
-        body.empty()?(LPVOID)NULL:(LPVOID)body.c_str(),
-        (DWORD)body.size(), (DWORD)body.size(), 0);
-    if(ok) ok = WinHttpReceiveResponse(hR, NULL);
-    if(ok) {
-        DWORD avail=0;
-        do {
-            avail=0;
-            if(!WinHttpQueryDataAvailable(hR, &avail)) break;
-            if(avail==0) break;
-            char* buf = new char[avail+1];
-            DWORD rd=0;
-            WinHttpReadData(hR, buf, avail, &rd);
-            buf[rd]=0;
-            out.append(buf, rd);
-            delete[] buf;
-        } while(avail>0);
+    if(!hR) { hr.err = L"WinHttpOpenRequest \u5931\u8d25";
+              WinHttpCloseHandle(hC); WinHttpCloseHandle(hS); return hr; }
+
+    const wchar_t* hdrs = L"Content-Type: application/json\r\nConnection: close\r\n";
+    LPVOID pBody = body.empty() ? NULL : (LPVOID)body.c_str();
+    DWORD  cbBody = (DWORD)body.size();
+
+    BOOL ok = WinHttpSendRequest(hR, hdrs, (DWORD)-1L, pBody, cbBody, cbBody, 0);
+    if(!ok) { hr.err = WinErrText(GetLastError()); }
+    else {
+        ok = WinHttpReceiveResponse(hR, NULL);
+        if(!ok) hr.err = WinErrText(GetLastError());
     }
+
+    if(ok) {
+        DWORD status = 0, sz = sizeof(status);
+        if(WinHttpQueryHeaders(hR, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                               WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX))
+            hr.status = status;
+
+        for(;;) {
+            DWORD avail = 0;
+            if(!WinHttpQueryDataAvailable(hR, &avail)) break;
+            if(avail == 0) break;
+            std::string chunk; chunk.resize(avail);
+            DWORD rd = 0;
+            if(!WinHttpReadData(hR, &chunk[0], avail, &rd) || rd == 0) break;
+            hr.body.append(chunk.data(), rd);
+        }
+        hr.ok = (hr.status == 200);
+        if(hr.ok && hr.body.empty()) { hr.ok = false; hr.err = L"\u54cd\u5e94\u4e3a\u7a7a"; }
+    }
+
     WinHttpCloseHandle(hR);
     WinHttpCloseHandle(hC);
     WinHttpCloseHandle(hS);
-    return out;
+    return hr;
+}
+
+std::string HttpReq(const std::wstring& host, int port, const std::wstring& path,
+                    const std::wstring& method, const std::string& body, int tmo=3000) {
+    return HttpReqEx(host, port, path, method, body, tmo).body;
 }
 
 void AppendLog(const std::wstring& s) {
@@ -138,33 +178,81 @@ static std::string JsonEscape(const std::string& in){
     }
     return o;
 }
+
+// 精确定位 "key" : value，避免 total 误匹配 subtotal
+static const char* FindKeyValue(const std::string& s, const char* key) {
+    size_t klen = strlen(key);
+    size_t pos = 0;
+    while((pos = s.find(key, pos)) != std::string::npos) {
+        bool leftOk = (pos == 0) || s[pos-1] == '"' || s[pos-1] == '{' ||
+                      s[pos-1] == ',' || s[pos-1] == ' ' || s[pos-1] == '\n' || s[pos-1] == '\t';
+        if(leftOk) {
+            size_t p = pos + klen;
+            while(p < s.size() && (s[p]==' '||s[p]=='\t')) p++;
+            if(p < s.size() && s[p] == ':') {
+                p++;
+                while(p < s.size() && (s[p]==' '||s[p]=='\t'||s[p]=='\n'||s[p]=='\r')) p++;
+                return s.c_str() + p;
+            }
+        }
+        pos += klen;
+    }
+    return NULL;
+}
+
 static int FindNum(const std::string& s, const char* key){
-    size_t p = s.find(key);
-    if(p==std::string::npos) return -1;
-    return atoi(s.c_str()+p+strlen(key));
+    const char* v = FindKeyValue(s, key);
+    if(!v) return -1;
+    char* end = NULL;
+    long n = strtol(v, &end, 10);
+    if(end == v) return -1;
+    return (int)n;
 }
-static std::string FindQuote(const std::string& s, const char* key){
-    size_t p = s.find(key);
-    if(p==std::string::npos) return "";
-    p += strlen(key);
-    size_t e = s.find('"', p);
-    if(e==std::string::npos) return "";
-    return s.substr(p, e-p);
+
+static std::string FindStr(const std::string& s, const char* key){
+    const char* v = FindKeyValue(s, key);
+    if(!v || *v != '"') return "";
+    v++;
+    const char* e = v;
+    while(*e && *e != '"') {
+        if(*e == '\\' && e[1]) e++;
+        e++;
+    }
+    return std::string(v, (size_t)(e - v));
 }
+
 static ProgInfo ParseProg(const std::string& r){
     ProgInfo pi;
-    pi.state=FindNum(r,"\"state\":");
-    pi.line =FindNum(r,"\"line\":");
-    pi.total=FindNum(r,"\"total\":");
-    pi.psram=FindNum(r,"\"psramFree\":");
-    std::string e=FindQuote(r,"\"error\":\"");
+    pi.state=FindNum(r,"state");
+    pi.line =FindNum(r,"line");
+    pi.total=FindNum(r,"total");
+    pi.psram=FindNum(r,"psramFree");
+    std::string e=FindStr(r,"error");
     if(!e.empty()) pi.err=Utf8ToW(e);
     return pi;
 }
 
+// ================= 地址解析 =================
+static void SplitHostPort(const std::wstring& raw, std::wstring& host, int& port) {
+    std::wstring s = raw;
+    while(!s.empty() && (s.front()==L' '||s.front()==L'\t')) s.erase(s.begin());
+    while(!s.empty() && (s.back()==L' '||s.back()==L'\t')) s.pop_back();
+    if(s.empty()) { host = L""; return; }
+
+    size_t c = s.find(L':');
+    if(c != std::wstring::npos) {
+        std::wstring h = s.substr(0, c);
+        int p = _wtoi(s.c_str() + c + 1);
+        host = h;
+        if(p > 0 && p <= 65535) port = p;
+    } else {
+        host = s;
+    }
+}
+
 // ================= ACTIONS =================
 void DoConnect() {
-    if(g_busy) return;
+    if(g_busy.load()) return;
     if(g_connected.load()) {
         g_connected=false;
         SetWindowTextW(g_status, L"\u672a\u8fde\u63a5");
@@ -172,19 +260,60 @@ void DoConnect() {
         AppendLog(L"\u25cf \u5df2\u65ad\u5f00");
         return;
     }
-    wchar_t ip[64]={0};
-    GetWindowTextW(g_ip, ip, 64);
+    wchar_t ip[128]={0};
+    GetWindowTextW(g_ip, ip, 128);
     if(wcslen(ip)==0){ MessageBoxW(g_main, L"\u8bf7\u8f93\u5165 IP", L"\u63d0\u793a", MB_OK); return; }
-    g_host = ip;
+
+    std::wstring host; int port = 80;
+    SplitHostPort(ip, host, port);
+    if(host.empty()){ MessageBoxW(g_main, L"IP \u65e0\u6548", L"\u63d0\u793a", MB_OK); return; }
+
+    g_host = host;
+    g_port = port;
     g_busy=true;
     SetWindowTextW(g_status, L"\u8fde\u63a5\u4e2d...");
     SetWindowTextW(g_connBtn, L"...");
     EnableWindow(g_connBtn, FALSE);
-    std::thread([]{
-        std::string r = HttpReq(g_host, g_port, L"/api/status", L"GET", "");
-        bool ok = !r.empty() && r.find("servos")!=std::string::npos;
-        g_connected=ok; g_busy=false;
-        PostMessageW(g_main, WM_CONN_DONE, ok?1:0, 0);
+
+    std::wstring h = host; int p = port;
+    std::thread([h, p]{
+        // 依次尝试候选端口：用户指定端口优先，其次 80，再 8080
+        std::vector<int> cands;
+        cands.push_back(p);
+        if(p != 80)   cands.push_back(80);
+        if(p != 8080) cands.push_back(8080);
+
+        int  goodPort = -1;
+        std::wstring reason;
+        for(size_t i = 0; i < cands.size(); i++) {
+            HttpResult hr = HttpReqEx(h, cands[i], L"/api/status", L"GET", "", 2500);
+            if(hr.ok && hr.body.find("servos") != std::string::npos) {
+                goodPort = cands[i];
+                break;
+            }
+            wchar_t buf[256];
+            if(hr.ok) {
+                swprintf_s(buf, L"\u7aef\u53e3 %d: HTTP 200 \u4f46\u65e0 servos \u5b57\u6bb5", cands[i]);
+            } else if(hr.status) {
+                swprintf_s(buf, L"\u7aef\u53e3 %d: HTTP %lu", cands[i], hr.status);
+            } else {
+                swprintf_s(buf, L"\u7aef\u53e3 %d: %s", cands[i], hr.err.c_str());
+            }
+            if(!reason.empty()) reason += L"; ";
+            reason += buf;
+        }
+
+        if(goodPort > 0) {
+            g_port = goodPort;
+            g_connected = true;
+            PostMessageW(g_main, WM_CONN_DONE, 1, (LPARAM)goodPort);
+        } else {
+            g_connected = false;
+            static std::wstring s_reason;   // 仅由该线程写，UI 线程读
+            s_reason = reason;
+            PostMessageW(g_main, WM_CONN_DONE, 0, (LPARAM)&s_reason);
+        }
+        g_busy=false;
     }).detach();
 }
 
@@ -231,8 +360,10 @@ void DoProgUpload() {
     std::string body = "{\"name\":\"main\",\"code\":\"" + JsonEscape(u8) + "\"}";
     std::wstring host=g_host; int port=g_port;
     std::thread([body, host, port]{
-        std::string r = HttpReq(host, port, L"/api/program", L"POST", body, 8000);
-        bool ok = r.find("\"ok\"")!=std::string::npos || r.find("\"status\"")!=std::string::npos;
+        HttpResult hr = HttpReqEx(host, port, L"/api/program", L"POST", body, 8000);
+        bool ok = hr.ok &&
+                  (hr.body.find("\"ok\"") != std::string::npos ||
+                   hr.body.find("\"status\"") != std::string::npos);
         PostMessageW(g_main, WM_PROG_MSG, ok?1:2, 0);
     }).detach();
 }
@@ -252,11 +383,12 @@ void DoTeach() {
     std::wstring host=g_host; int port=g_port;
     std::wstring path = L"/api/teach?v=" + std::to_wstring(g_speedVal);
     std::thread([host, port, path]{
-        std::string r = HttpReq(host, port, path, L"GET", "");
-        std::string line = FindQuote(r, "\"line\":\"");
+        HttpResult hr = HttpReqEx(host, port, path, L"GET", "", 4000);
+        std::string line = FindStr(hr.body, "line");
         if(!line.empty()){
-            strncpy(g_teach, line.c_str(), 127);
-            PostMessageW(g_main, WM_PROG_MSG, 3, 0);
+            // 通过堆传参，避免 g_teach 全局缓冲竞态
+            std::wstring* pw = new std::wstring(Utf8ToW(line));
+            if(!PostMessageW(g_main, WM_PROG_MSG, 3, (LPARAM)pw)) delete pw;
         }
     }).detach();
 }
@@ -297,7 +429,7 @@ void CreateUI(HWND hWnd, HINSTANCE hInst) {
     SendMessageW(g_ip, WM_SETFONT, (WPARAM)f, TRUE);
 
     g_connBtn = MakeBtn(hWnd, hInst, L"\u8fde\u63a5", 240, 18, 80, 28, IDC_CONN, f);
-    g_status = MakeLabel(hWnd, hInst, L"\u672a\u8fde\u63a5", 330, 20, 260, 24, fb);
+    g_status = MakeLabel(hWnd, hInst, L"\u672a\u8fde\u63a5", 330, 20, 400, 24, fb);
 
     // ---- left: servos ----
     int rowY = 60;
@@ -386,9 +518,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if(g_connected.load() && !g_pollBusy.exchange(true)) {
             std::wstring host=g_host; int port=g_port;
             std::thread([host, port]{
-                std::string r = HttpReq(host, port, L"/api/program/status", L"GET", "");
-                ProgInfo pi = ParseProg(r);
-                if(pi.state>=0) g_pi = pi;
+                HttpResult hr = HttpReqEx(host, port, L"/api/program/status", L"GET", "", 2000);
+                ProgInfo pi = ParseProg(hr.body);
+                if(pi.state>=0) {
+                    std::lock_guard<std::mutex> lk(g_piLock);
+                    g_pi = pi;
+                }
                 g_pollBusy=false;
                 PostMessageW(g_main, WM_PROG_STATUS, 0, 0);
             }).detach();
@@ -437,11 +572,16 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if(wParam==1) {
             SetWindowTextW(g_status, L"\u25cf \u5df2\u8fde\u63a5");
             SetWindowTextW(g_connBtn, L"\u65ad\u5f00");
-            AppendLog(L"\u2713 \u5df2\u8fde\u63a5 " + g_host);
+            wchar_t b[160];
+            swprintf_s(b, L"\u2713 \u5df2\u8fde\u63a5 %s:%d", g_host.c_str(), (int)lParam);
+            AppendLog(b);
         } else {
             SetWindowTextW(g_status, L"\u2717 \u8fde\u63a5\u5931\u8d25");
             SetWindowTextW(g_connBtn, L"\u8fde\u63a5");
+            std::wstring* pr = (std::wstring*)lParam;
             AppendLog(L"\u2717 \u8fde\u63a5\u5931\u8d25");
+            if(pr && !pr->empty()) AppendLog(L"   " + *pr);
+            AppendLog(L"   \u63d0\u793a: \u53ef\u5728 IP \u6846\u586b\u5199 192.168.1.100:8080 \u6307\u5b9a\u7aef\u53e3");
         }
         return 0;
     }
@@ -476,18 +616,21 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case 13: AppendLog(L"\u5355\u6b65\u5df2\u53d1\u9001"); break;
         case 14: AppendLog(L"\u7a0b\u5e8f\u505c\u6b62\u5df2\u53d1\u9001"); break;
         case 3: {
-            int len = GetWindowTextLengthW(g_pedit);
-            std::vector<wchar_t> buf((size_t)len+1);
-            GetWindowTextW(g_pedit, buf.data(), len+1);
-            std::wstring cur(buf.data());
-            int need = MultiByteToWideChar(CP_UTF8,0,g_teach,-1,NULL,0);
-            if(need>1){
-                std::vector<wchar_t> tw((size_t)need);
-                MultiByteToWideChar(CP_UTF8,0,g_teach,-1,tw.data(),need);
-                if(!cur.empty() && cur.back()!=L'\n') cur += L"\r\n";
-                cur += tw.data();
-                SetWindowTextW(g_pedit, cur.c_str());
-                AppendLog(L"\u2713 \u5df2\u63d2\u5165\u793a\u6559\u884c");
+            std::wstring* pw = (std::wstring*)lParam;
+            if(pw) {
+                if(!pw->empty()) {
+                    int len = GetWindowTextLengthW(g_pedit);
+                    std::vector<wchar_t> buf((size_t)len+1);
+                    GetWindowTextW(g_pedit, buf.data(), len+1);
+                    std::wstring cur(buf.data());
+                    if(!cur.empty() && cur.back()!=L'\n') cur += L"\r\n";
+                    cur += *pw;
+                    SetWindowTextW(g_pedit, cur.c_str());
+                    AppendLog(L"\u2713 \u5df2\u63d2\u5165\u793a\u6559\u884c");
+                } else {
+                    AppendLog(L"\u2717 \u63d2\u5165\u793a\u6559\u5931\u8d25\uff08\u672a\u8fd4\u56de line\uff09");
+                }
+                delete pw;
             }
             break; }
         }
@@ -495,8 +638,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 
     case WM_PROG_STATUS: {
+        ProgInfo pi;
+        {
+            std::lock_guard<std::mutex> lk(g_piLock);
+            pi = g_pi;
+        }
         const wchar_t* st;
-        switch(g_pi.state){
+        switch(pi.state){
         case 1: st=L"\u25b6 \u8fd0\u884c\u4e2d"; break;
         case 2: st=L"\u23f8 \u6682\u505c"; break;
         case 3: st=L"\u2713 \u5df2\u5b8c\u6210"; break;
@@ -504,11 +652,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         default: st=L"\u5f85\u673a"; break;
         }
         wchar_t b1[128];
-        swprintf_s(b1, L"%s | \u884c %d/%d", st, g_pi.line, g_pi.total);
+        swprintf_s(b1, L"%s | \u884c %d/%d", st, pi.line, pi.total);
         SetWindowTextW(g_pstat, b1);
-        SetWindowTextW(g_perr, g_pi.err.c_str());
+        SetWindowTextW(g_perr, pi.err.c_str());
         wchar_t b2[64];
-        swprintf_s(b2, L"PSRAM \u5269\u4f59 %d KB", g_pi.psram/1024);
+        swprintf_s(b2, L"PSRAM \u5269\u4f59 %d KB", pi.psram/1024);
         SetWindowTextW(g_psram, b2);
         return 0;
     }
@@ -516,8 +664,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_CTLCOLORSTATIC: {
         HDC hdc = (HDC)wParam;
         SetTextColor(hdc, RGB(230,237,243));
+        SetBkMode(hdc, TRANSPARENT);
         SetBkColor(hdc, RGB(22,27,34));
-        return (LRESULT)GetStockObject(NULL_BRUSH);
+        static HBRUSH s_bg = CreateSolidBrush(RGB(22,27,34));
+        return (LRESULT)s_bg;
     }
 
     case WM_CTLCOLOREDIT: {
@@ -539,7 +689,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
     case WM_DESTROY:
         KillTimer(hWnd, 1);
-        if(g_editBrush) DeleteObject(g_editBrush);
+        if(g_editBrush) { DeleteObject(g_editBrush); g_editBrush = 0; }
         PostQuitMessage(0);
         return 0;
     }

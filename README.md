@@ -1,27 +1,25 @@
-# ArmUI - ESP32-S3 Robotic Arm Host (Windows EXE)
+# ESP32-S3 舵机机械臂 + 上位机
 
-Win32 + WinHTTP, single binary, no third-party deps.
+- `firmware/arm_esp32s3/` ESP32-S3 固件 (PCA9685 舵机 + W5500, Modbus TCP 从站/主站)
+- `host/arm_host.py` Windows/Linux 上位机 (tkinter, 仅标准库)
+- `.github/workflows/build.yml` GitHub 云端编译: 固件 .bin + 上位机 ArmHost.exe
 
-## Control panel
-- TCP/IP connect (default 192.168.1.100:80)
-- 6x servo sliders (0-180), speed 1-100%, Home / Stop
-- Operation log
+## 云端编译
+1. 新建 GitHub 仓库, 把本目录内容推上去 (注意 `.github` 目录要一起)。
+2. 打开仓库 Actions 页, 等 build 跑完, 在运行详情底部 Artifacts 下载:
+   - `firmware-uart` / `firmware-usbcdc`: 其中 `*.merged.bin` 是完整固件, 烧录地址 0x0
+   - `ArmHost-windows`: `ArmHost.exe`
+3. 发布版本: `git tag v2.0 && git push --tags`, 产物会自动出现在 Releases。
 
-## RAPID program panel (PSRAM)
-- Editor + Upload / Run / Pause / Resume / Step / Stop
-- Teach insert: POST /api/teach -> "MoveJ a1,...,a6, vS"
-- 500ms polling /api/program/status (state / line / error / psram)
+## 烧录
+```
+esptool.py --chip esp32s3 --port COMx write_flash 0x0 arm_esp32s3-uart.merged.bin
+```
+或用乐鑫 Flash Download Tool / 网页版 esptool-js (地址填 0x0)。
+`uart` 版串口输出走开发板的 UART 口, `usbcdc` 版走原生 USB 口, 按你接的口选。
 
-Supported instructions:
-MoveJ, WaitTime, SetDO, WaitDI,
-ModbusWrite (COIL/REG), WaitModbus (COIL/REG/IN),
-TcpSend, TcpRecv, Label, Jump. Comment: "!"
-
-## Build locally (MSVC)
-cl /EHsc /std:c++17 /O2 /MT /DUNICODE /D_UNICODE main.cpp /Fe:ArmUI.exe /link /SUBSYSTEM:WINDOWS comctl32.lib winhttp.lib user32.lib gdi32.lib shell32.lib
-
-## Cloud build
-Push to main -> Actions -> Artifacts -> ArmUI.exe
-
-## Firmware NOTE
-Requires firmware with program engine (PSRAM). Arduino IDE: Tools -> PSRAM -> OPI PSRAM.
+## 首次使用
+1. 串口 115200 可输入 `ip 192.168.0.50` / `gw 192.168.0.1` 修改 IP, `reboot` 生效 (默认 192.168.1.50)。
+2. 打开 ArmHost, 连接机械臂, 先勾“跟随”前上位机会自动把滑块同步到当前位置。
+3. 舵机角度范围/原点/反向在固件顶部 `MIN_A MAX_A HOME_A INV` 数组, PCA9685 的 I2C 引脚是 `I2C_SDA/I2C_SCL` (默认 8/9)。
+4. 寄存器表见固件文件顶部注释。

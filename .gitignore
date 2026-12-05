@@ -1,4 +1,4 @@
 build/
-.vs/
-*.user
-ArmUI.exe
+dist/
+__pycache__/
+*.spec

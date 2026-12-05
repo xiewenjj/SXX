@@ -1,21 +1,82 @@
-name: Build ArmUI EXE
+name: build
+
 on:
   push:
-    branches: [main]
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
-  build:
+  firmware:
+    name: firmware (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Serial 走 UART0: 开发板上标 UART/COM 的那个 USB 口 (CH340/CP210x)
+          - name: uart
+            fqbn: esp32:esp32:esp32s3
+          # Serial 走原生 USB: 开发板上标 USB 的那个口
+          - name: usbcdc
+            fqbn: esp32:esp32:esp32s3:CDCOnBoot=cdc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.arduino15
+            ~/Arduino/libraries
+          key: arduino-${{ runner.os }}-${{ hashFiles('.github/workflows/build.yml') }}
+      - name: Install ESP32 core and libraries
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config set network.connection_timeout 600s
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install "Ethernet" "Adafruit PWM Servo Driver Library"
+      - name: Compile
+        run: arduino-cli compile --fqbn "${{ matrix.fqbn }}" --output-dir build firmware/arm_esp32s3
+      - name: Collect
+        run: |
+          mkdir -p out
+          cp build/arm_esp32s3.ino.merged.bin "out/arm_esp32s3-${{ matrix.name }}.merged.bin"
+          cp build/arm_esp32s3.ino.bin        "out/arm_esp32s3-${{ matrix.name }}.app.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.name }}
+          path: out/*
+
+  windows-exe:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
-      - name: Compile
-        run: >
-          cl /EHsc /std:c++17 /O2 /MT /DUNICODE /D_UNICODE main.cpp
-          /Fe:ArmUI.exe /link /SUBSYSTEM:WINDOWS
-          comctl32.lib winhttp.lib user32.lib gdi32.lib shell32.lib
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m py_compile host/arm_host.py
+      - run: pip install pyinstaller
+      - run: pyinstaller --onefile --windowed --name ArmHost host/arm_host.py
       - uses: actions/upload-artifact@v4
         with:
-          name: ArmUI-exe
-          path: ArmUI.exe
+          name: ArmHost-windows
+          path: dist/ArmHost.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [firmware, windows-exe]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

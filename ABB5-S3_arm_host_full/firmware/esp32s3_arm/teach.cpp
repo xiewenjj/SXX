@@ -14,6 +14,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <stdarg.h>
+#include <strings.h>
 
 // ------------------------------------------------------------ 程序存储 -------
 static char     g_text[PRG_MAX_BYTES + 2];

@@ -4,6 +4,7 @@
 #include "arm.h"
 #include "pca9685.h"
 #include <math.h>
+#include <strings.h>
 
 Arm arm;
 

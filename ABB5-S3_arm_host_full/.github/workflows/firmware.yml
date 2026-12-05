@@ -95,10 +95,28 @@ jobs:
 
       - name: 编译三个环境
         run: |
-          set -euo pipefail
-          # 三个 env 一起编；任一失败就整体失败（错误信息在 PlatformIO 输出里，
-          # 搜 "error:" / "undefined reference to" 最快）
-          python -m platformio run -e esp32s3 -e esp32s3_4m -e esp32s3_psram
+          set -uo pipefail
+          # 逐个 env 编，并且【不因第一个失败就停】—— 一次运行就能看到三个 env 的全部报错，
+          # 省掉“改一个错→推一次→看到下一个错”的来回（最后仍然用 fail 让 job 变红，不放水）。
+          # 每个 env 的日志单独存成 build-<env>.log，下面“收集产物”一步会一起打进 artifact，
+          # 编译失败时你也能从 artifact 里翻错误全文。
+          fail=0
+          for E in esp32s3 esp32s3_4m esp32s3_psram; do
+            echo "::group::$E"
+            if python -m platformio run -e "$E" 2>&1 | tee "/tmp/build-$E.log"; then
+              echo "  ✔ $E OK"
+            else
+              echo "  ✗ $E FAILED（日志末尾）"
+              tail -n 40 "/tmp/build-$E.log" || true
+              fail=1
+            fi
+            echo "::endgroup::"
+          done
+          mkdir -p buildlogs && cp -f /tmp/build-*.log buildlogs/ 2>/dev/null || true
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::至少一个 env 编译失败，见上面 ::group:: 段落或 artifact 里的 buildlogs/"
+            exit 1
+          fi
 
       - name: 记录 flash/RAM 占用到 size.txt
         run: |
@@ -108,6 +126,15 @@ jobs:
             echo "==================== env: $E ====================" >> size.txt
             python -m platformio run -e "$E" -t size | tee -a size.txt
           done
+
+      - name: 失败也上传编译日志（buildlogs 里是三个 env 的完整输出）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buildlogs-${{ github.run_number }}
+          path: buildlogs/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: 收集产物 + 合并整片镜像(merge_bin)
         # FLASH-PACK-DUPLICATED 的前半部分（收集/合并）

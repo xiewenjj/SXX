@@ -60,9 +60,8 @@ static void applyDirectTarget() {
   }
 }
 
-// 示教程序是否在跑（用 teach 的状态判断，避免直接依赖内部变量）
-static bool s_directBusy = false;
-static void directBusyUpdate() { s_directBusy = teachIsRunning(); }
+// 直控与示教程序互斥：程序在跑（含等待）时 applyDirectTarget 直接让路，
+// 否则 PLC 写的目标寄存器会把程序轨迹打断（现场表现是“程序跑到一半被拽走”）。
 
 // ------------------------------------------------------------- ACP 命令码 ----
 static void onMbCommand(uint16_t cmd, uint16_t arg) {
@@ -105,7 +104,6 @@ static void netTask(void *) {
 static void execTask(void *) {
   TickType_t last = xTaskGetTickCount();
   for (;;) {
-    directBusyUpdate();
     teachTick();
     vTaskDelayUntil(&last, pdMS_TO_TICKS(5));
   }
@@ -122,7 +120,8 @@ static void hbTask(void *) {
       // 可选：广播心跳（上位机掉线检测用；只在有 ACP/WS 连接时才发，避免空转）
       if (netActiveChannels()) {
         char line[120];
-        snprintf(line, sizeof(line), "ARP HB ip=%d.%d.%d.%d sn=%s run=%s", 0, 0, 0, 0, snStr(), teachRunField());
+        snprintf(line, sizeof(line), "ARP HB ip=%d.%d.%d.%d sn=%s run=%s mb=%s",
+                 S.ip[0], S.ip[1], S.ip[2], S.ip[3], snStr(), teachRunField(), mbModeTxt());
         netUdpBroadcast(line);
       }
     }

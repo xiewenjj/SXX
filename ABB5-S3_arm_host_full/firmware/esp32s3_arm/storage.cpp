@@ -3,6 +3,7 @@
 // ============================================================================
 #include "storage.h"
 #include <Preferences.h>
+#include <strings.h>
 #if CFG_USE_LITTLEFS
 #include <LittleFS.h>
 #endif
@@ -45,7 +46,7 @@ void cfgDefaults() {
     S.ax[a].jogSpeed = CFG_JOG_SPEED[a];
     S.ax[a].softLo   = S.ax[a].angAtMin;
     S.ax[a].softHi   = S.ax[a].angAtMax;
-    S.ax[a].homeAng  = CFG_HOME_ANG[a];
+    S.ax[a].homeAng  = CFG_HOME_ANG_DEFAULT[a];
   }
   S.L1 = CFG_LINK_L1; S.L2 = CFG_LINK_L2; S.L3 = CFG_LINK_L3;
   S.shoulderH = CFG_SHOULDER_H; S.baseR = CFG_BASE_R; S.safeZ = CFG_SAFE_Z;

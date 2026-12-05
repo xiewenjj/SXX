@@ -78,7 +78,7 @@ size_t b64enc(const uint8_t *in, size_t n, char *out, size_t cap) {
 #define TXCAP 260
 struct SockCtx {
   uint8_t sn; Role role;
-  uint8_t rx[RXCAP]; uint16_t rxN;
+  uint8_t rx[RXCAP + 1]; uint16_t rxN;   // +1：解析时要在校验末尾补 '\0'
   uint8_t tx[TXCAP];             // RAM 待发（Modbus 应答 / WS 控制帧）
   uint16_t txN;
   bool     ws;                   // 已升级为 WebSocket

@@ -179,6 +179,46 @@ def check(d):
             print(f"WARN {base(f)}: 直接用了 SPI，确认它在 netTask 之外的任务里不会被并发调用")
             warns += 1
 
+    # ---- 5) 经典 C++ 错误：case 标签跳过变量初始化（GCC 直接 error）----
+    DECL = re.compile(
+        r"^\s*(?:(?:const|unsigned|signed|volatile)\s+)*"
+        r"(?:int|int8_t|int16_t|int32_t|uint8_t|uint16_t|uint32_t|long|short|char|float|double|bool|size_t|"
+        r"Ip4|Pose|MbZone|Top|PrgSt|PrgInfo|Stmt|Args|Opts|Ctx|TeachPoint|AxisCal|Settings|MbStats|"
+        r"MbWantWrite|char)\s+[A-Za-z_][A-Za-z0-9_]*(?:\s*=|\s*;|\s*\[)")
+    for f in files:
+        raw = open(f, encoding='utf-8', errors='replace').read().split('\n')
+        c = clean[f].split('\n')
+        i = 0
+        while i < len(c):
+            ln = c[i]
+            if re.match(r"^\s*(?:case\s+[\w:]+|default)\s*:", ln) and '{' not in ln.split(':')[-1]:
+                depth = 0
+                j = i + 1
+                while j < len(c):
+                    l2 = c[j]
+                    if re.match(r"^\s*(?:case\s+[\w:]+|default)\s*:", l2) and depth == 0:
+                        break
+                    depth += l2.count('{') - l2.count('}')
+                    if depth < 0:
+                        break
+                    if depth == 0 and DECL.match(l2):
+                        print(f"FAIL {base(f)}:{j+1} case 标签跳过变量初始化 —— "
+                              f"给这条 case 的语句体加花括号：`case X: {{ ... }}`  "
+                              f"[{raw[j].strip()[:56]}]")
+                        fails += 1
+                        break
+                    j += 1
+                i = j
+            else:
+                i += 1
+
+    # ---- 6) 用了 strcasecmp/strncasecmp 却没 include <strings.h> ----
+    for f in files:
+        raw = open(f, encoding='utf-8', errors='replace').read()
+        if re.search(r'\b(strcasecmp|strncasecmp|strcasestr|ffs)\s*\(', raw) and '#include <strings.h>' not in raw:
+            print(f"WARN {base(f)}: 用了 strcasecmp/strcasestr 但没 #include <strings.h>（部分 core 版本会报未声明）")
+            warns += 1
+
     print(f"\n检查 {len(files)} 个文件：FAIL={fails} WARN={warns}")
     return fails, warns
 

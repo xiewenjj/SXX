@@ -65,7 +65,9 @@ static const int16_t CFG_JOG_SPEED[N_AXIS]       = {  200,   150,  150,  150,   
 #define CFG_BASE_R            45.0f    // 底座回转中心→肩平面的水平偏移
 // 上电安全
 #define CFG_SERVO_ON_BOOT     0        // 0=上电默认断使能（强烈建议）
-#define CFG_HOME_ANG[N_AXIS]  {0, 600, -1100, 0, 0}  // HOME 位（0.1°）
+// HOME 位（0.1°）。注意：以前这里写成 `#define CFG_HOME_ANG[N_AXIS] {...}`，
+// 宏名不能带方括号，展开后变成 "[N_AXIS] {..}[a]" → 必然编译失败，故改成数组。
+static const int16_t CFG_HOME_ANG_DEFAULT[N_AXIS] = {0, 600, -1100, 0, 0};
 #define CFG_SAFE_Z            120.0f   // MOVL 时允许的最小法兰高度(mm), 防止插地
 
 // ------------------------------------------------------------ 运动限制 ------

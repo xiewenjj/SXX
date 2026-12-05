@@ -97,7 +97,6 @@ static void split(const char *line, int len, AcpArgs &A) {
 }
 static const char* P(AcpArgs &A, int k) { return k < A.n ? A.tk[k] : ""; }
 static long  N(AcpArgs &A, int k, long dflt = 0) { const char *s = P(A, k); return (s && *s) ? strtol(s, nullptr, 0) : dflt; }
-static bool  hasComma(const char *s) { return strchr(s, ',') != nullptr; }
 // "1,2,3" 或 "5" → 数组
 static int parseList(const char *s, int32_t *v, int max) {
   char tmp[128]; strncpy(tmp, s, 127); tmp[127] = 0;
@@ -150,7 +149,11 @@ static void statusLine(int chan, const char *tag) {
   Pose p; kin.forward(t, p);
   uint32_t im = mbInMask(), om = mbOutMask();
   char di[34], dout[34];
-  for (int i = 0; i < 32; i++) { di[i] = (im & (1u << (31 - i))) ? '1' : '0'; dout[i] = (om & (1u << (31 - i))) ? '1' : '0'; }
+  // docs/02：32 位二进制串“最左 = IN0/OUT0”（上位机 _bits32 也是按这个约定解析的）
+  for (int i = 0; i < 32; i++) {
+    di[i]   = (im & (1u << i)) ? '1' : '0';
+    dout[i] = (om & (1u << i)) ? '1' : '0';
+  }
   di[32] = 0; dout[32] = 0;
   outf(chan, "%s run=%s servo=%d mode=%s alarm=%d line=%u/%u prg=%s pct=%u "
              "j=%.1f,%.1f,%.1f,%.1f,%.1f cart=%.1f,%.1f,%.1f,%.1f us=%d,%d,%d,%d,%d "
@@ -342,7 +345,7 @@ void acpLine(int chan, const char *line, int len) {
     if (!strcasecmp(c0, "PRG") && !strcasecmp(P(A,1), "ABORT")) { s_ingOwner = -1; s_ingN = 0; ok(chan); return; }
     if (s_ingN + len + 2 < PRG_MAX_BYTES) {
       memcpy(s_ing + s_ingN, line, len); s_ingN += len; s_ing[s_ingN++] = '\n';
-      if (len < 200) s_ingLines++;
+      s_ingLines++;
     } else outf(chan, "ERR 30 程序太长(>%u)", (unsigned)PRG_MAX_BYTES);
     return;
   }

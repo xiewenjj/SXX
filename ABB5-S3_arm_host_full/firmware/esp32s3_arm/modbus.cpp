@@ -4,6 +4,7 @@
 #include "modbus.h"
 #include "arm.h"
 #include <string.h>
+#include <strings.h>
 
 // ------------------------------------------------------------ 数据结构 -------
 static struct {
@@ -442,7 +443,8 @@ static bool masterTxRx(uint8_t fc, uint16_t addr, uint16_t qty, const uint16_t *
                        int16_t *out, uint8_t *exOut) {
   if (!netMbOpen()) return false;
   uint8_t *a = s_aduBuf;
-  memset(a, 0, 12);                          // FC15 的位数据区必须清零，否则残留位会被一起写下去
+  memset(a, 0, sizeof(s_aduBuf));            // 整块清零：FC15 的位数据区若留下上一帧的 1，
+                                             // 会把不该动的线圈一起写下去（qty 变小尤其危险）
   a[0] = s_tid >> 8; a[1] = s_tid & 0xFF; s_tid++;
   a[2] = 0; a[3] = 0;
   int pdu = 5;

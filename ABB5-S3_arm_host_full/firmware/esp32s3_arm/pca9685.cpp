@@ -24,8 +24,14 @@ bool Pca9685::begin(uint8_t addr) {
   pinMode(CFG_PCA_OE_PIN, OUTPUT);
   digitalWrite(CFG_PCA_OE_PIN, HIGH);      // OE 低有效：先关，等配好 PWM 再开
 #endif
+  // arduino-esp32 3.x 的 begin() 直接把频率当第 3 个参数，并且 setClock() 已不推荐；
+  // 2.x 需要 begin(sda,scl) + setClock(hz)。用版本宏分别走，两边都能编。
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  Wire.begin(CFG_I2C_SDA, CFG_I2C_SCL, CFG_I2C_HZ);
+#else
   Wire.begin(CFG_I2C_SDA, CFG_I2C_SCL);
   Wire.setClock(CFG_I2C_HZ);
+#endif
   delay(2);
 
   // 软复位：MODE1 = AI|SLEEP 后再写 0x84(RESTART|SLEEP) 是官方推荐序列

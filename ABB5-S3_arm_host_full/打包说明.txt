@@ -1,0 +1,29 @@
+ABB5-S3 机械臂上位机 + PLC 联动  ——  全量源码包 v1.0.0（修订 2：修 CI 编译配置）
+=====================================================================
+本次修订（第一次 GitHub 编译失败 UndefinedEnvPlatformError 之后）：
+  1) platformio.ini [env] 补 platform = espressif32@^6.8.0   ← 报错的直接原因
+  2) config.h 的 CFG_HOME_ANG 是非法宏写法（宏名不能带方括号）→ 改数组常量
+  3) acp.cpp 的 STA/TST di/do 位序纠正为“最左=IN0”（与 docs/02·仿真器·GUI 一致）
+  4) modbus.cpp 主站帧缓冲整块清零（原来只清 12 字节，FC15 会带出上一帧的位）
+  5) net.cpp HTTP 解析越界写 1 字节 → rx 缓冲 +1
+  6) 5 个 .cpp 补 #include <strings.h>（strcasecmp 不一定被隐式声明）
+  7) pca9685.cpp 加 arduino-esp32 2.x/3.x 的 Wire.begin/setClock 版本分支
+  8) firmware.yml 改为逐 env 编译，一次报全三套错误，失败也上传 buildlogs/
+  9) docs/06 §7 增补这两条报错的自查方法
+
+内容：78 个文件，未压缩 1.69 MB（已排除 zip 自身、__pycache__、.pio、临时截图）
+
+最快上手（只要有 Python 3.8+，不需要硬件）
+  python3 tools/plc_sim.py --port 5021 --auto &
+  python3 tools/arm_sim.py --mb-mode ARM --plc 127.0.0.1 --plc-port 5021 --demo-prg &
+  python3 host/gui_app.py --host 127.0.0.1 --port 5000
+  python3 tools/selftest.py     # 65 项端到端断言（本次修订后仍全绿）
+
+产物是不是 exe —— 三条 workflow 分清楚：
+  firmware.yml → 固件 .bin（firmware.bin/bootloader.bin/partitions.bin/boot_app0.bin
+                 + merged-0x0 整片镜像 + flash.sh/.bat/.py）【不是 exe】
+  host-gui.yml → PC 图形上位机：Windows job 产出 abb-host-gui.exe（免安装双击），
+                 ubuntu job 出 .tar.gz，macos-14 job 出 arm64 包；PyInstaller 不能交叉编译，
+                 所以 .exe 只能来自 windows job
+  ci-tests.yml → 不产出文件，只有绿/红
+  内嵌 Web 上位机不需要 exe：浏览器直接开 http://<板的IP>

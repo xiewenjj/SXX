@@ -1,34 +1,40 @@
-ABB5-S3 机械臂上位机 + PLC 联动  ——  全量源码包 v1.0.0（修订 3：只要 Windows）
-=====================================================================
-本次修订（第二次 CI 实战：win64 job 报 UnicodeEncodeError 之后）
-  1) host-gui.yml / release.yml 的 GUI matrix 改成【只打 Windows】
-     → 产物 = abb-host-gui-win64.zip，里面 abb-host-gui.exe 免安装双击
-     Linux/macOS 两行已注释保留，取消注释即恢复（PyInstaller 不能交叉编译，
-     exe 只能由 windows runner 出）
-  2) packaging/build_host.py 的 main() 第一步调 _utf8_stdio()
-     → 修 'charmap' codec can't encode characters（Windows 控制台默认 cp1252，
-       脚本一打印中文就抛异常，导致“Linux 绿、Windows 红”）；另加 say() 兜底
-  3) 两个 workflow 的 env 加 PYTHONIOENCODING=utf-8（双保险）
-  4) teach.cpp 补漏掉的 #include <strings.h>（上一轮批量补丁的锚点没命中，
-     被新加的静态检查抓出来）
-  5) docs/06：§4.2 改成“默认只出 Windows”，§7 增补 charmap 报错的成因/修法/本地自查方法
+ABB5-S3 机械臂上位机 + PLC 联动 —— 全量源码包 v1.0.0（修订 4：修 Windows exe 双击 NameError）
+=========================================================================
+这次为什么你双击 exe 会弹 “Unhandled exception in script / NameError: panel_alt”：
+  开发沙箱里没有 Tk 运行库，host/gui/theme.py 那 ~120 行 ttk 配色代码【从来没被执行过】，
+  py_compile 只查语法查不出未定义名字，于是 5 处 background=panel_alt（少写 th.c("…")）
+  一路活到打包成 exe、在你机器上第一次渲染界面才炸。
 
-上一轮（修订 2）的修复仍在：platformio.ini 的 platform 行、config.h 非法宏、
-acp.cpp 的 di/do 位序、modbus.cpp 主站帧缓冲清零、net.cpp rx 越界、core 2.x/3.x 分支、
-firmware.yml 逐 env 一次报全三套错误。
+本次修复：
+  1) theme.py 的 5 处裸 panel_alt 全部改成 th.c("panel_alt")（light/dark 两套调色板都有这个键）
+  2) 新增 host/tests/test_theme_headless.py —— 用假 tkinter + 假 style【真的执行】
+     apply_ttk()/install() 两套主题各一遍，并静态核对 theme.py 引用的 24 个颜色键、
+     8 个字体键全部存在；含反向对照（故意写错必须被抓到）
+  3) 新增 tools/py_undefined_names.py —— 标准库 symtable 做作用域检查，专门抓
+     “运行期才炸”的未定义名字（含 --selftest 反向对照）；已扫 28 个 py 文件 0 处
+  4) 新增 tools/fix_audit.py —— 31 条“历次修复是否还在”的功能性断言。
+     做这个的原因：本轮发现 teach.cpp 的 #include <strings.h> 曾被外部还原掉，
+     也就是修复会无声消失；现在少一行就报红
+  5) ci-tests.yml 增加上述 3 个检查步骤（hashFiles 条件，缺文件就 skipped 不假绿）
+  6) 顺带找回三处被还原的修复：teach.cpp 的 <strings.h>
 
-内容：78 个文件，未压缩 0.00 MB
+之前的修订仍在（fix_audit 逐条验证）：platformio.ini 的 platform 行、Windows 控制台编码
+两层修复（PYTHONIOENCODING + _utf8_stdio）、GUI 默认只打 Windows、config.h 非法宏、
+acp.cpp di/do 位序、modbus.cpp 主站帧清零、net.cpp rx 越界、core 2.x/3.x 分支等。
 
-现在就能验证（不需要硬件、不需要 Windows）
-  python3 -I tools/selftest.py                       # 65 项端到端
-  python3 -I tools/check_api_conformance.py          # GUI↔协议核↔文档
-  python3 -I tools/c_fwcheck.py firmware/esp32s3_arm # 固件静态检查
-  python3 -I tools/webui_selftest.py                 # 内嵌网页
-  python3 -I host/tests/test_gui_smoke.py            # Tk GUI（109 项）
-  gcc -std=c11 -Wall -Wextra -pedantic -I firmware/esp32s3_arm \
-      -o /tmp/h scripts/w5500_defs_test.c && /tmp/h    # W5500 寄存器表自检
+内容：81 个文件，未压缩 0.00 MB
 
-拿 Windows 版 exe 的唯一途径：把本包内容推到 GitHub →
-  Actions → “host GUI (PyInstaller → Windows exe)” → win64 job 绿了以后
-  在 Artifacts 里下载 abb-host-gui-win64.zip
-（本地这台机器没有 Windows、没有 PyInstaller、也没有网络，所以打不出 exe，只能云端出）
+拿 Windows exe：推上 GitHub → Actions → “host GUI (PyInstaller → Windows exe)” →
+win64 job 绿 → Artifacts 下 abb-host-gui-win64 → 解压 → 双击 abb-host-gui.exe
+（先解压再双击；SmartScreen 提示选“更多信息 → 仍要运行”）
+
+本地立刻能跑的验证（不需要硬件、不需要 Windows、不需要 Tk）：
+  python3 -I tools/selftest.py                        # 65 项端到端
+  python3 -I tools/fix_audit.py                       # 31 项修复在位
+  python3 -I tools/py_undefined_names.py --selftest    # 反向对照
+  python3 -I tools/py_undefined_names.py -q host tools packaging plc
+  python3 -I host/tests/test_theme_headless.py         # ttk 配色无头执行
+  python3 -I tools/c_fwcheck.py firmware/esp32s3_arm   # 固件源码交叉检查
+  python3 -I host/tests/test_gui_smoke.py              # GUI 冒烟 109 项
+仍未验证的：固件 22 个源文件没被真编译器碰过（沙箱只有 C 前端，没有 g++/PlatformIO/网络），
+第一次 CI 很可能还会报 C++ 语法/接口错误 —— firmware.yml 已改成一次报全三个 env 的错误。

@@ -1,6 +1,6 @@
 .editorconfig                                       1257  d83a11880dcad76d19eb63fbf2ef201d5baba229181909d6ad63296473cb5f26
 .gitattributes                                      1972  1be0483bc6c9b30b59a67038e93c86cba8623ce4c42458fc542f73448054ba93
-.github/workflows/ci-tests.yml                      7956  8f9630827db96fd0041df97561ff8aeb191bc00b0bf253731a328223adf2dd4e
+.github/workflows/ci-tests.yml                      9640  7054b1975b8e67cb39b37ff9aeddab36516ff9d48fcacf00a663b38c1eda515c
 .github/workflows/firmware.yml                     20578  5510b8669dd8d52772315746decd36172a7d78c3be6849799ef2fc7200459558
 .github/workflows/host-gui.yml                      5081  ee2d9352ab00acc0e04a2997899a4aeeb21c5ef6a7854f10fc791b7e40ff6ab7
 .github/workflows/release.yml                      26706  e3c7d5e52714b19d9c340b60cb206afc55a6caab9e099931157f065be0d54312
@@ -34,7 +34,7 @@ firmware/esp32s3_arm/pca9685.cpp                    5350  21bc84b9a6d57b4824510c
 firmware/esp32s3_arm/pca9685.h                      3119  35775d4aba741608bb0c151db552b8a1f586808737c6a5c41f93b2a151c4510c
 firmware/esp32s3_arm/storage.cpp                    9434  264e207447e5440ed50922878cf17afe0e10ea8b95e62180b520921aa5acf3d0
 firmware/esp32s3_arm/storage.h                      4549  0ac37a397ba4fa374591948620c134dbfab8286d752007a08a31907d1da43e07
-firmware/esp32s3_arm/teach.cpp                     60310  d314504dae74621cf3a867fbf23144eed7262c7e37e14cee21e394cfe831b717
+firmware/esp32s3_arm/teach.cpp                     60314  2c9fae6f8213fc06bb26889aa79ef23f307962173cea43a3b9cc424d327ee2ec
 firmware/esp32s3_arm/teach.h                        4433  90f52c19cade71d72faa10e93d0c3a90f2650e2868076ec2d253b28f8566a309
 firmware/esp32s3_arm/w5500.cpp                     15036  2e6372bb1958e98bc222928c238f72db7025acf35a3fa4d79fb53e34f57d6c9d
 firmware/esp32s3_arm/w5500.h                        6540  557c47da2911e3027f99b8e3f8c434d2f86eb6c11ef2ad08edf047bc0dbc71d6
@@ -52,11 +52,12 @@ host/gui/tab_plc.py                                24824  e7a79d7e1f142bcb47c3f4
 host/gui/tab_points.py                             13232  9cc6d881c8a5a6e70b26b1993bee8ee37ec9c4b49313e0e7de5b87ee883982db
 host/gui/tab_program.py                            29715  91922118e4582c65dc8c28079e4561bd1e77f864987457ffa4e65a0f9e0c4bc4
 host/gui/tab_scope.py                              14095  ee17f750e50b5ee7f3d94d970afc99de67795c66331ed37c3c848653ca1ed027
-host/gui/theme.py                                  15365  8f5df44e2044801e047664d7d28c1481fe05973ed858c5d7708195df36d52342
+host/gui/theme.py                                  15405  c5680ee35c8c56ba08e5e5968d9514463465a60ba8e5b02374f82758c1d3ac03
 host/gui/widgets.py                                41150  d086e50b654853a0e46bcef3c4fbc2d9c593e2ee44c20afafc4fd97b75a245b8
 host/gui_app.py                                     7821  d9747410dc5b3efceb4bbbdbfa197aa3be67b7ced06366bb4d511cd20114da38
 host/tests/fake_core.py                            28716  dca62cf34de0eafb7f88ba5019abccfe6190ba9a0dcc52e27c31f99ceba6bd09
 host/tests/test_gui_smoke.py                       32982  b133b1f1638a1b121cf9fd766842c9b172cdeab9ceb7d5d47ac9b5c467af31fa
+host/tests/test_theme_headless.py                   5700  2a4c9ff05f644e8407b86b40cd39c5d7baad98c408c9693a4032f412ec940df5
 packaging/build_host.py                            22744  be67eca03684f99967011e5ba872cff5459f4b3c4ac413ae4f776ff48f349472
 platformio.ini                                      7494  a3278356576f40cbb82113dc803284eb7a32a3f7d2ec125ca21f737d37389276
 plc/README.md                                       4654  6cfd3dbf0db447c30cac40a25790646477beb90119f794b8c7a9007bc43ba401
@@ -66,8 +67,10 @@ scripts/w5500_defs_test.c                           2244  2ebbc3d6e9091467c34d2a
 tools/arm_sim.py                                  101156  5a26d6518b686a62748cdf14b79fc3975a2f11994949c2d30d8ddb03eb05f9ea
 tools/c_fwcheck.py                                 11313  6dbd139a5e005f5ad42efc11568f1994bef16944c549f7cc436e14aacc6cbd69
 tools/check_api_conformance.py                     11125  b7939c72c2e03e82d2dae32034b8eee4d5b589898571406b0300c7aa365a5099
+tools/fix_audit.py                                  6800  53050aff34c904c647d9a4b59a7a0eec73a4b870245630fd97ff1b4323cf1497
 tools/mkwebui.py                                   13356  10c7cda2d37c4e2d5803e4b3d8d208227d853518eb4c61a1c5bbcf3ee26a9100
 tools/plc_sim.py                                    7529  158f8ab282007f9e326f0212d8c12ad82a47d2344798a772e3e4477734f26bfb
+tools/py_undefined_names.py                         6289  fce137718909305ebcad92aa24ba9de77e6b393fdcb21503dcc6dfa35980bfac
 tools/selftest.py                                  16846  bba7072e67f288015a5cdf15accb631183c10daa18895a1616c7f0f712d39630
 tools/webui_selftest.py                            23593  ba5edf92cd827c085875d0ddfd83a74f6e1d1d9944d760a20004d8ef6c8bd4ff
 webui/README.md                                     6817  914394c27a17d4b789fdd32c0a5cc6ecc0ecd4a140219fa2d98c267a6afd2339

@@ -243,7 +243,7 @@ class Theme(object):
 
         style.configure("Bar.TFrame", background=panel)
         style.configure("Panel.TFrame", background=panel)
-        style.configure("Alt.TFrame", background=panel_alt)
+        style.configure("Alt.TFrame", background=th.c("panel_alt"))
         style.configure("TFrame", background=bg)
 
         style.configure("TNotebook", background=bg, tabmargins=[4, 4, 4, 0], borderwidth=0)
@@ -261,7 +261,7 @@ class Theme(object):
         style.configure("Panel.TLabelframe.Label", background=panel,
                         foreground=th.c("accent"), font=th.font("h2"))
 
-        style.configure("TButton", background=panel_alt, foreground=fg, bordercolor=border,
+        style.configure("TButton", background=th.c("panel_alt"), foreground=fg, bordercolor=border,
                         focusthickness=1, padding=[8, 4], font=th.font("body"))
         style.map("TButton",
                   background=[("disabled", th.c("panel_dim")), ("pressed", th.c("sel")),
@@ -304,7 +304,7 @@ class Theme(object):
         style.map("TCheckbutton", background=[("active", bg)],
                   foreground=[("disabled", th.c("disabled"))])
         style.configure("Panel.TCheckbutton", background=panel)
-        style.configure("Alt.TCheckbutton", background=panel_alt)
+        style.configure("Alt.TCheckbutton", background=th.c("panel_alt"))
 
         style.configure("TRadiobutton", background=bg, foreground=fg)
         style.map("TRadiobutton", background=[("active", bg)])
@@ -318,7 +318,7 @@ class Theme(object):
                         bordercolor=border, arrowcolor=fg)
         style.map("TSpinbox", fieldbackground=[("disabled", th.c("panel_dim"))])
         style.configure("TCombobox", fieldbackground=entry_bg, foreground=entry_fg,
-                        background=panel_alt, bordercolor=border, arrowcolor=fg)
+                        background=th.c("panel_alt"), bordercolor=border, arrowcolor=fg)
         style.map("TCombobox", fieldbackground=[("readonly", entry_bg)],
                   selectbackground=[("readonly", entry_bg)],
                   selectforeground=[("readonly", entry_fg)])
@@ -334,7 +334,7 @@ class Theme(object):
                   foreground=[("selected", fg)])
         style.map("Treeview.Heading", background=[("active", th.c("hover"))])
 
-        style.configure("TScrollbar", background=panel_alt, troughcolor=bg,
+        style.configure("TScrollbar", background=th.c("panel_alt"), troughcolor=bg,
                         bordercolor=border, arrowcolor=fg)
         style.map("TScrollbar", background=[("active", th.c("border_strong"))])
 

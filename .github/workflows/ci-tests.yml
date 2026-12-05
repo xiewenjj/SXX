@@ -147,6 +147,28 @@ jobs:
         if: ${{ hashFiles('tools/c_fwcheck.py') != '' }}
         run: python tools/c_fwcheck.py firmware/esp32s3_arm
 
+      - name: GUI 未定义名静态检查 tools/py_undefined_names.py
+        # 抓“运行期才炸”的 NameError：开发环境没有 libtk，theme.py 的 ttk 代码不会执行，
+        # panel_alt 那种笔误只能靠作用域表查（本项目真在 Windows exe 上炸过一次）。
+        # --selftest 会先做反向对照：故意写错的名字必须被抓到，否则这步等于假绿灯。
+        if: ${{ hashFiles('tools/py_undefined_names.py') != '' }}
+        run: |
+          python tools/py_undefined_names.py --selftest
+          python tools/py_undefined_names.py -q host tools packaging plc
+
+      - name: 无显示器执行 ttk 配色 host/tests/test_theme_headless.py
+        # 用假 tkinter + 假 style 把 apply_ttk()/install() 真跑一遍（两套主题），
+        # 并静态核对 theme.py 引用的每个颜色键在 light/dark 都存在。
+        if: ${{ hashFiles('host/tests/test_theme_headless.py') != '' }}
+        run: python host/tests/test_theme_headless.py
+
+      - name: 历次修复在位自检 tools/fix_audit.py
+        # 工作区文件可能被外部同步/回滚覆盖掉某几处修改（本项目发生过一次：
+        # teach.cpp 的 #include <strings.h> 补上后又变回去）。这一步把每处修复
+        # 变成一个功能性断言，少一行就红，避免“同一个坑摔两次”。
+        if: ${{ hashFiles('tools/fix_audit.py') != '' }}
+        run: python tools/fix_audit.py
+
       - name: 状态一览：哪些真的跑了，哪些是被跳过的
         if: always()
         run: |
@@ -160,6 +182,9 @@ jobs:
               ("api conformance", ["tools/check_api_conformance.py"]),
               ("w5500 头文件自检", ["scripts/w5500_defs_test.c"]),
               ("固件交叉引用检查", ["tools/c_fwcheck.py"]),
+              ("GUI 未定义名检查", ["tools/py_undefined_names.py"]),
+              ("ttk 配色无头执行", ["host/tests/test_theme_headless.py"]),
+              ("修复在位自检", ["tools/fix_audit.py"]),
           ]
           print("步骤可用性（文件不存在 = 那一步是 skipped，不等于通过）")
           for label, paths in targets:

@@ -1,4 +1,91 @@
-build/
-dist/
+# =============================================================================
+#  .gitignore —— 只忽略“能重新生成”或“只属于某台电脑”的东西
+#
+#  两条自己定的规矩，改这个文件前先读：
+#   1) 不要写 `*.bin` / `*.h` 这种宽泛的后缀规则。固件产物在 .pio/ 里（已经忽略），
+#      而 firmware/esp32s3_arm/webui.h 是**必须入库**的生成文件（没有它 Arduino IDE
+#      直接打开工程就编不过）。
+#   2) 不要写光秃秃的 `build/`。它会连 scripts/build/ 这种别人的草稿目录一起吞掉。
+#      要忽略就写绝对路径（以 / 开头 = 只从仓库根算）。
+# =============================================================================
+
+# --- Python -----------------------------------------------------------------
 __pycache__/
-*.spec
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/lib/
+.venv/
+venv/
+env/
+ENV/
+.python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.egg-info/
+.eggs/
+
+# --- PlatformIO / ESP -------------------------------------------------------
+.pio/
+.pio(build)/
+.pioenvs/
+.piolibdeps/
+.cquery/
+compile_commands.json
+CMakeLists.txt.user
+# PyInstaller 的中间产物（真正给人看的只有 dist/ 里的压缩包）
+packaging/build/
+packaging/dist/
+abb-host-gui.spec
+
+# --- CI 本地跑出来的东西 ----------------------------------------------------
+/dist/
+/build/
+/artifacts/
+*.log
+
+# --- 编辑器 / IDE -----------------------------------------------------------
+.idea/
+.vscode/
+*.code-workspace
+*.sublime-workspace
+*.sublime-project
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+
+# --- 操作系统 ---------------------------------------------------------------
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# --- 本地下载的参考资料（第三方库源码 / 数据手册，版权不在我们手上，别入库）---
+# 想留档就删掉下面这行，或者单独挑几个文件加进来
+/dl/
+# 那张随手贴的图，跟代码无关
+/kiss-image-*.png
+# 调试时临时建的工作目录（里面是草稿 .c / 编出来的可执行文件）
+/.tmpw/
+# 注意：这里只忽略 scripts/build/ 这个“放编译草稿”的目录本身，
+# 真正的测试源码在 scripts/w5500_defs_test.c，仍然会入库。
+/scripts/build/
+
+# --- 本机私有配置，永远不入库 -----------------------------------------------
+secrets.env
+*.token
+*.pem
+*.key
+
+# =============================================================================
+#  明确“不要忽略”的（防御性反选，规则顺序上放最后才有效）
+# =============================================================================
+!firmware/esp32s3_arm/webui.h

@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#14171b">
+<title>ABB5-S3 示教盒</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="top">
+  <div class="bar">
+    <span id="lamp" class="lamp"></span>
+    <div>
+      <b id="devName">未连接</b>
+      <small id="devMeta">arm=- ver=- build=-</small>
+    </div>
+    <div class="sp"></div>
+    <span id="ipBox" class="tag nowrap">ip=-</span>
+    <button id="btnEstop" class="estop" title="立即断使能并冻结">急停</button>
+  </div>
+  <div id="alarmBar" class="hide"></div>
+  <div id="plcWait" class="hide"></div>
+  <nav id="tabs">
+    <button data-p="ov" class="sel">总览</button>
+    <button data-p="jog">手动</button>
+    <button data-p="pt">点位</button>
+    <button data-p="prg">程序</button>
+    <button data-p="plc">PLC</button>
+    <button data-p="cfg">配置</button>
+    <button data-p="term">终端</button>
+  </nav>
+</header>
+
+<main>
+<!-- ============ 总览 ============ -->
+<section id="p-ov" class="page sel">
+  <div class="card">
+    <h3>运行状态</h3>
+    <div class="row">
+      <span id="ovRun" class="pill">--</span>
+      <span id="ovServo" class="pill">使能 关</span>
+      <span id="ovMode" class="pill">模式 -</span>
+      <span id="ovPrg" class="pill">程序 -</span>
+      <span class="sp"></span>
+      <span id="ovPctBox" class="tag">pct=-</span>
+    </div>
+    <div id="ovBar" style="height:8px;background:#0e1114;border:1px solid var(--ln);border-radius:4px;margin-top:6px">
+      <div id="ovPct" style="height:100%;width:0;background:var(--ac)"></div>
+    </div>
+    <div class="grid g3 m8">
+      <div class="kv"><span>plcAge</span><b id="ovPlcAge">-</b></div>
+      <div class="kv"><span>看门狗剩余</span><b id="ovWdog">-</b></div>
+      <div class="kv"><span>运行时间</span><b id="ovUp">-</b></div>
+      <div class="kv"><span>行号</span><b id="ovLine">-</b></div>
+      <div class="kv"><span>DI/DO</span><b id="ovDido">-</b></div>
+      <div class="kv"><span>报警码</span><b id="ovAlarm">0</b></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>关节角（当前 / 目标）</h3>
+    <div class="grid g5" id="ovJoints"></div>
+    <div class="grid g5 m8">
+      <div class="big"><u>X mm</u><i id="ovX">-</i></div>
+      <div class="big"><u>Y mm</u><i id="ovY">-</i></div>
+      <div class="big"><u>Z mm</u><i id="ovZ">-</i></div>
+      <div class="big"><u>A °</u><i id="ovA">-</i></div>
+      <div class="big"><u>J5 开度%</u><i id="ovGrip">-</i></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>主控</h3>
+    <div class="grp">
+      <button id="btnServoOn" class="b-ok">使能 ON</button>
+      <button id="btnServoOff" class="b-er">使能 OFF</button>
+      <button id="btnHome" class="b-ac">回零 HOME</button>
+      <button id="btnStop" class="b-wn">停止</button>
+      <button id="btnPause">暂停/继续</button>
+      <button id="btnAlarmClr">消警</button>
+      <button id="btnEstopClr" class="b-sm">急停复位</button>
+    </div>
+    <div class="row m8">
+      <span class="lbl">模式</span>
+      <span class="seg" style="flex:1 1 220px">
+        <button data-mode="AUTO">AUTO</button><button data-mode="MANUAL">MANUAL</button>
+        <button data-mode="TEACH">TEACH</button>
+      </span>
+    </div>
+    <div class="m8">
+      <div class="row"><span class="lbl">全局速度倍率</span><b id="ovSpeedVal" class="mono">100 %</b></div>
+      <input id="ovSpeed" class="slid" type="range" min="1" max="100" value="100" step="1">
+    </div>
+    <div class="note m6">滑条松手发 SPEED；点动在「手动」页。</div>
+  </div>
+</section>
+
+<!-- ============ 手动/示教 ============ -->
+<section id="p-jog" class="page">
+  <div class="card">
+    <h3>点动（按住运行 · 松手停止）</h3>
+    <div class="note" style="margin-bottom:6px">点动速度
+      <input id="jogV" type="number" min="1" max="100" value="30" class="w74"> %
+      &nbsp;加速度档 <input id="jogA" type="number" min="1" max="10" value="5" class="w66">
+      &nbsp;<button id="btnJogStop" class="b-er b-sm">全部停止</button>
+    </div>
+    <div id="jogAxes"></div>
+  </div>
+  <div class="card">
+    <h3>夹具轴 / 笛卡尔</h3>
+    <div class="row">
+      <span class="lbl">GRIP</span><b id="gripVal" class="mono">0 %</b>
+    </div>
+    <input id="gripSlid" class="slid" type="range" min="0" max="100" value="0" step="1">
+    <div class="grp m4">
+      <button id="btnGrip0" class="b-sm">闭合 0</button>
+      <button id="btnGrip100" class="b-sm">张开 100</button>
+      <button id="btnGripClr" class="b-sm">查询 GRIP CLR</button>
+    </div>
+    <div class="grid g5 m8">
+      <div><span class="lbl">X mm</span><input id="posX" type="number" step="0.1" value="150"></div>
+      <div><span class="lbl">Y mm</span><input id="posY" type="number" step="0.1" value="0"></div>
+      <div><span class="lbl">Z mm</span><input id="posZ" type="number" step="0.1" value="-120"></div>
+      <div><span class="lbl">A °</span><input id="posA" type="number" step="0.1" value="0"></div>
+      <div><span class="lbl">V %</span><input id="posV" type="number" min="1" max="100" value="25"></div>
+    </div>
+    <button id="btnPos" class="btnwide b-ac m6">直线运动到 POS（逆解，失败报 21）</button>
+  </div>
+  <div class="card">
+    <h3>记录点位</h3>
+    <div class="row">
+      <input id="ptName" placeholder="点位名 ≤12 字符 A-Z a-z 0-9 _" maxlength="12" style="flex:1 1 150px">
+      <input id="ptNote" placeholder="备注（可空）" maxlength="18" style="flex:1 1 130px">
+      <button id="btnPtSave" class="b-ok">记录当前位置 PT SAVE</button>
+    </div>
+    <div class="note m6">存当前实测位姿；同名覆盖。</div>
+  </div>
+</section>
+
+<!-- ============ 点位 ============ -->
+<section id="p-pt" class="page">
+  <div class="card">
+    <h3>点位表（PT LIST / PT GET）</h3>
+    <div class="grp">
+      <button id="btnPtList" class="b-sm">刷新列表</button>
+      <button id="btnPtReadAll" class="b-sm">读取全部关节值</button>
+      <button id="btnPtSaveFlash" class="b-sm">保存到 Flash (SAVE PT)</button>
+      <button id="btnPtClr" class="b-sm b-er">清空全部 (PT CLR)</button>
+    </div>
+    <div class="wrap m8"><table id="ptTab">
+      <thead><tr><th>#</th><th>名称</th><th>J1</th><th>J2</th><th>J3</th><th>J4</th><th>J5</th>
+      <th>V</th><th>备注</th><th>操作</th></tr></thead>
+      <tbody id="ptBody"></tbody>
+    </table></div>
+    <div class="note">「运动到」=JNT；「覆盖」=当前实测值覆盖。</div>
+  </div>
+</section>
+
+<!-- ============ 程序 ============ -->
+<section id="p-prg" class="page">
+  <div class="card">
+    <h3>示教程序</h3>
+    <div class="row">
+      <span class="lbl">程序</span>
+      <input id="prgName" placeholder="程序名 ≤10" maxlength="10" style="flex:1 1 96px">
+      <select id="prgSel" style="flex:1 1 110px"><option value="">- 选择 -</option></select>
+      <button id="btnPrgList" class="b-sm">列表</button>
+      <button id="btnPrgGet" class="b-sm">下载 PRG GET</button>
+      <button id="btnPrgNew" class="b-sm">PRG NEW</button>
+      <button id="btnPrgDel" class="b-sm b-er">删除</button>
+    </div>
+    <div class="row m6">
+      <span class="lbl">模板</span>
+      <select id="tplSel" style="flex:1 1 180px">
+        <option value="">- 内置示例 -</option>
+        <option value="t0">0 抓取循环（WAITB+OUT）</option>
+        <option value="t1">1 PLC 握手+Modbus 读写（HSO/MBREAD/MBWRITE）</option>
+        <option value="t2">2 码垛循环（LOOP/JMPIF/GRIP）</option>
+        <option value="t3">3 脉冲跟随+等待字（EXTFOLLOW/WAITW/MBPULSE）</option>
+      </select>
+      <button id="btnTpl" class="b-sm">载入编辑器</button>
+    </div>
+    <div id="edWrap" class="m8">
+      <div id="edScroll">
+        <div id="ln">1</div>
+        <div id="edHost">
+          <pre id="edHl"></pre>
+          <textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" rows="14"></textarea>
+        </div>
+      </div>
+    </div>
+    <div class="row m6">
+      <span id="edStat" class="tag">0 行 / 0 B（上限 300 行 / 4000 B）</span>
+      <div class="sp"></div>
+      <button id="btnUpload" class="b-ok b-sm">上传 COMMIT</button>
+      <button id="btnAbort" class="b-sm">PRG ABORT</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>执行</h3>
+    <div class="grp">
+      <button id="btnPrgRun" class="b-ok">运行</button>
+      <button id="btnPrgPause">暂停</button>
+      <button id="btnPrgResume">继续</button>
+      <button id="btnPrgStep">单步</button>
+      <button id="btnPrgStop" class="b-er">停止</button>
+      <button id="btnPrgState" class="b-sm">PRG STATE</button>
+    </div>
+    <div class="grid g3 m8">
+      <div class="kv"><span>st</span><b id="prgSt">-</b></div>
+      <div class="kv"><span>line/total</span><b id="prgLine">-</b></div>
+      <div class="kv"><span>wait</span><b id="prgWait">-</b></div>
+    </div>
+    <div class="kv"><span>instr</span><b id="prgInstr" class="mono">-</b></div>
+    <div class="row m6">
+      <span class="lbl">单步行数</span><input id="stepN" type="number" min="1" max="50" value="1" class="w74">
+      <span class="lbl">载入后运行</span>
+      <label class="nowrap"><input id="runAfterUp" type="checkbox"> 上传完自动 PRG RUN</label>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PLC / Modbus ============ -->
+<section id="p-plc" class="page">
+  <div class="card">
+    <h3>数字映像（SIG GET + TST 推送）</h3>
+    <div class="row">
+      <button id="btnSig" class="b-sm">刷新 SIG GET</button>
+      <span id="sigAge" class="tag">--</span>
+      <div class="sp"></div>
+      <span class="note">点一位 → SIG INn=/OUTn= 直改映像</span>
+    </div>
+    <div class="grid g2 m6">
+      <div><div class="lbl">IN0..IN31（PLC→臂）</div><div id="inBits" class="bits"></div></div>
+      <div><div class="lbl">OUT0..OUT31（臂→PLC）</div><div id="outBits" class="bits"></div></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>字映像 W / R / U / EXT</h3>
+    <div class="row">
+      <span class="seg">
+        <button data-zone="W" class="sel">W</button><button data-zone="R">R</button>
+        <button data-zone="EXT">EXT</button><button data-zone="U">U</button>
+      </span>
+      <button id="btnWordRd" class="b-sm">读取</button>
+      <button id="btnWordWr" class="b-sm b-wn">写回改动</button>
+      <span id="wordMsg" class="tag"></span>
+    </div>
+    <div class="wrap m6"><table><thead><tr>
+      <th>号</th><th>值</th><th>习惯地址</th><th>0 基</th></tr></thead>
+      <tbody id="wordBody"></tbody></table></div>
+  </div>
+  <div class="card">
+    <h3>MBRD / MBWR 手动读写</h3>
+    <div class="row">
+      <select id="mbArea" style="flex:0 1 110px">
+        <option>COIL</option><option>DISC</option><option>HR</option><option>IR</option><option>INPUT</option>
+      </select>
+      <input id="mbAddr" type="text" value="40011" style="flex:1 1 96px" placeholder="习惯地址/ Z0基">
+      <input id="mbQty" type="number" min="1" max="16" value="2" style="width:70px">
+      <input id="mbVal" type="text" placeholder="值(逗号分隔,写用)" style="flex:1 1 120px">
+    </div>
+    <div class="row m6">
+      <button id="btnMbrd" class="b-ac b-sm">MBRD 读</button>
+      <button id="btnMbwr" class="b-wn b-sm">MBWR 写</button>
+      <span id="mbConv" class="tag">区基址 40001 → 0 基</span>
+    </div>
+    <pre id="mbOut" class="mono" style="margin:6px 0 0;min-height:22px;color:var(--ok);white-space:pre-wrap">-</pre>
+  </div>
+  <div class="card">
+    <h3>MBCFG / PLC 状态</h3>
+    <div class="grid g3" id="mbcfgView"></div>
+    <div class="row m6">
+      <span class="lbl">模式</span>
+      <select id="cfgMode" style="flex:0 1 100px">
+        <option>ARM</option><option>HOST</option><option>SLAVE</option><option>OFF</option>
+      </select>
+      <button id="btnModeSet" class="b-sm">设为</button>
+      <span class="lbl">PLC IP</span><input id="cfgPlc" style="flex:1 1 118px" placeholder="192.168.1.10">
+      <input id="cfgPlcPort" type="number" value="502" class="w80">
+      <button id="btnPlcSet" class="b-sm">设为</button>
+    </div>
+    <div class="row m6">
+      <span class="lbl">周期 ms</span><input id="cfgPeriod" type="number" min="10" max="2000" value="50" class="w84">
+      <button id="btnPeriodSet" class="b-sm">设为</button>
+      <span class="lbl">超时 ms</span><input id="cfgTimeout" type="number" min="50" max="5000" value="300" class="w84">
+      <button id="btnTimeoutSet" class="b-sm">设为</button>
+      <span class="lbl">unit</span><input id="cfgUnit" type="number" min="1" max="247" value="1" class="w66">
+      <button id="btnUnitSet" class="b-sm">设为</button>
+    </div>
+    <div class="grp m6">
+      <button id="btnMbCfg" class="b-sm">MBCFG 读取</button>
+      <button id="btnPlcStat" class="b-sm">PLC STAT</button>
+      <button id="btnPlcNeed" class="b-sm">PLC NEED</button>
+      <button id="btnPlcReset" class="b-sm">PLC RESET</button>
+      <button id="btnPlcWq" class="b-sm">PLCWQ</button>
+    </div>
+    <pre id="plcOut" class="mono" style="margin:6px 0 0;min-height:22px;color:var(--ac);white-space:pre-wrap">-</pre>
+  </div>
+</section>
+
+<!-- ============ 配置 ============ -->
+<section id="p-cfg" class="page">
+  <div class="card">
+    <h3>轴标定 / 软限位 / 连杆</h3>
+    <div class="wrap"><table><thead><tr><th>轴</th><th>MIN µs</th><th>MAX µs</th><th>MID µs</th>
+      <th>DIR</th><th>RANGE 0.1°</th><th>SPEED 0.1°/s</th><th>实测 µs</th></tr></thead>
+      <tbody id="calBody"></tbody></table></div>
+    <div class="note">CALIB 直接写 Flash；先点动到位再按「当前→MIN/MAX」。</div>
+    <div class="row m6">
+      <span class="lbl">DH L1</span><input id="dhL1" type="number" step="0.1" value="150" class="w80">
+      <span class="lbl">L2</span><input id="dhL2" type="number" step="0.1" value="140" class="w80">
+      <span class="lbl">L3</span><input id="dhL3" type="number" step="0.1" value="45" class="w80">
+      <span class="lbl">L4</span><input id="dhL4" type="number" step="0.1" value="95" class="w80">
+      <span class="lbl">Z0</span><input id="dhZ0" type="number" step="0.1" value="45" class="w80">
+      <button id="btnDh" class="b-sm b-ac">DH 下发</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>CFG 键值表</h3>
+    <div class="row">
+      <button id="btnCfg" class="b-sm">CFG 全读</button>
+      <input id="cfgFilter" placeholder="过滤键名…" style="flex:1 1 120px">
+      <span id="cfgMsg" class="tag"></span>
+    </div>
+    <div id="cfgGroups" class="m8"></div>
+  </div>
+  <div class="card">
+    <h3>持久化 / 危险操作</h3>
+    <div class="grp">
+      <button id="btnSaveAll" class="b-ok">SAVE ALL</button>
+      <button id="btnSaveCfg" class="b-sm">SAVE CFG</button>
+      <button id="btnSavePt" class="b-sm">SAVE PT</button>
+      <button id="btnSavePrg" class="b-sm">SAVE PRG</button>
+    </div>
+    <div class="row m8">
+      <input id="confirmReboot" placeholder="输入 REBOOT 以确认重启" style="flex:1 1 160px">
+      <button id="btnReboot" class="b-wn">REBOOT</button>
+    </div>
+    <div class="row m6">
+      <input id="confirmFactory" placeholder="输入 FACTORY 以确认恢复出厂" style="flex:1 1 160px">
+      <button id="btnFactory" class="b-er">FACTORY</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 终端 ============ -->
+<section id="p-term" class="page">
+  <div class="card">
+    <h3>原始 ACP 收发</h3>
+    <div id="termRow">
+      <input id="termIn" placeholder="手敲命令，如 STA / MBRD HR 40011 2"
+        autocapitalize="off" autocomplete="off" spellcheck="false">
+      <button id="btnSend" class="b-ac">发送</button>
+      <button id="btnClr" class="b-sm">清屏</button>
+      <button id="btnTstRaw" class="b-sm">显示 TST 原始行</button>
+    </div>
+    <div class="row m6" id="quickBtns">
+      <button class="b-sm" data-q="STA">STA</button>
+      <button class="b-sm" data-q="NET">NET</button>
+      <button class="b-sm" data-q="VER">VER</button>
+      <button class="b-sm" data-q="PRG STATE">PRG STATE</button>
+      <button class="b-sm" data-q="SIG GET">SIG GET</button>
+      <button class="b-sm" data-q="PLC STAT">PLC STAT</button>
+      <button class="b-sm" data-q="PT LIST">PT LIST</button>
+      <button class="b-sm" data-q="PRG LIST">PRG LIST</button>
+      <button class="b-sm" data-q="CFG">CFG</button>
+      <button class="b-sm" data-q="LOG 12">LOG</button>
+      <button class="b-sm" data-q="ALARM">ALARM</button>
+      <button class="b-sm" data-q="MBCFG">MBCFG</button>
+    </div>
+    <div id="feed" class="m6"></div>
+    <div class="note">↑/↓ 翻历史；所有收发行都在此可见。</div>
+  </div>
+</section>
+</main>
+
+<footer id="foot">
+  <span id="fState">链路 断开</span>
+  <span id="fQueue">队列 0</span>
+  <span id="fRtt">RTT -</span>
+  <span id="fMon">MON 停止</span>
+  <span class="sp"></span>
+  <span id="fVer">webui -</span>
+</footer>
+<div id="toasts"></div>
+<script src="app.js"></script>
+</body>
+</html>

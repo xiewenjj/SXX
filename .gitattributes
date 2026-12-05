@@ -1,0 +1,67 @@
+# =============================================================================
+#  .gitattributes —— 换行符与二进制声明
+#
+#  为什么必须管：烧写脚本 flash.bat 如果没有 CRLF，某些老版本 cmd.exe 会在
+#  多行 if/goto 处抽风；flash.sh 如果变成 CRLF，在 Linux/macOS 上报
+#  `bad interpreter: /bin/bash^M`。GitHub Actions 的 runner 是 Linux，所以
+#  shell 脚本必须是 LF。
+#
+#  做法：仓库内部一律存 LF（text=auto 归一化），检出时按下面规则给各行尾。
+# =============================================================================
+
+# 默认：自动识别文本/二进制，文本入库统一存 LF
+* text=auto
+
+# --- 必须是 LF（Linux/macOS 直接执行）--------------------------------------
+*.sh    text eol=lf
+*.bash  text eol=lf
+*.py    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.ini   text eol=lf
+*.toml  text eol=lf
+*.editorconfig text eol=lf
+*.gitattributes text eol=lf
+
+# 固件源码：Arduino IDE 在 Windows 上也能吃 LF，统一 LF 以免 diff 满屏
+*.ino   text eol=lf
+*.cpp   text eol=lf
+*.c     text eol=lf
+*.h     text eol=lf
+*.hpp   text eol=lf
+
+# 文档：LF 就够（GitHub 网页渲染不看行尾）
+*.md    text eol=lf
+*.txt   text eol=lf
+
+# --- 必须是 CRLF（Windows 记事本 / cmd.exe）--------------------------------
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+
+# --- 二进制：禁止任何换行符转换、禁止 diff -------------------------------
+*.bin   binary
+*.elf   binary
+*.hex   binary -diff
+*.uf2   binary
+*.a     binary
+*.o     binary
+*.so    binary
+*.dylib binary
+*.dll   binary
+*.exe   binary
+*.ico   binary
+*.icns  binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.pdf   binary
+*.zip   binary
+*.gz    binary
+*.tar   binary
+*.7z    binary
+*.mp4   binary
+
+# --- 导出/打包用的文本，明确不参与行尾改写 --------------------------------
+CHANGELOG.md  text eol=lf
+LICENSE       text eol=lf

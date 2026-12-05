@@ -1,0 +1,117 @@
+# =============================================================================
+#  host-gui.yml —— PC 上位机（Tkinter GUI）免安装包云端打包
+#
+#  触发：push 到任意分支 / PR / 手动 / 打 v* 标签（标签这次只是顺手再出一份产物，
+#        Release 里的包由 release.yml 自己重编，不依赖这里）
+#  产物：三个 artifact
+#        abb-host-gui-win64 / abb-host-gui-linux-x86_64 / abb-host-gui-macos-arm64
+#        下载下来就是 zip，里面是 免执行程序 + 启动先看.txt + SHA256SUMS.txt
+#
+#  ★ 为什么必须开三个操作系统的机器（matrix）：
+#    PyInstaller **不能交叉编译**。在 Linux 上永远打不出 .exe，
+#    Windows 上的 abb-host-gui.exe 只能由 windows runner 产出，
+#    macOS 的 arm64 包只能由 macos runner 产出。少一个 runner 就少一个平台的包。
+#
+#  ★ PyInstaller 的参数只在 packaging/build_host.py 里写一份（唯一真相来源）。
+#    要改打包方式（换名字/加图标/加文件），改那个脚本，不要在这里堆参数。
+#
+#  要改哪里：
+#    支持的 Python 版本 → 下面 python-version
+#    加一个平台          → matrix.include 再加一行（os + tag）
+#    runner 标签失效     → windows-latest / ubuntu-22.04 / macos-14 改成 *-latest
+#    入口文件名变了      → packaging/build_host.py 的 ENTRY_CANDIDATES
+# =============================================================================
+name: host GUI (PyInstaller, 3 OS)
+
+"on":
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-gui-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+
+jobs:
+  pack:
+    name: ${{ matrix.tag }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false          # 一个平台挂了别把另外两个也取消，方便对比
+      matrix:
+        include:
+          - os: windows-latest
+            tag: win64
+          - os: ubuntu-22.04
+            tag: linux-x86_64
+          - os: macos-14
+            tag: macos-arm64
+    defaults:
+      run:
+        shell: bash             # 三个系统统一用 bash（Windows runner 自带 Git for Windows 的 bash）
+    steps:
+      - name: 取源码
+        uses: actions/checkout@v4
+
+      - name: 装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 体检（入口/图标/是否只用了标准库）
+        run: python packaging/build_host.py --check-only
+
+      - name: 安装 PyInstaller
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          # 浮动版本：6.x 系列都行；别写死具体小版本（装不到就整条流水线红）
+          python -m pip install "pyinstaller>=6,<7"
+          python -m PyInstaller --version
+
+      - name: 打包（同本地一条命令）
+        run: |
+          set -euo pipefail
+          # --suffix 固定压缩包名字，免得 arm64/x86_64 判定和预期不一致
+          python packaging/build_host.py --suffix '${{ matrix.tag }}'
+
+      - name: 核对产物存在且不像空包
+        run: |
+          set -euo pipefail
+          ls -l packaging/dist
+          case '${{ matrix.os }}' in
+            windows*) BIN=packaging/dist/abb-host-gui.exe ;;
+            *)        BIN=packaging/dist/abb-host-gui ;;
+          esac
+          test -f "$BIN" || { echo "::error::$BIN 不存在，PyInstaller 说成功但没出货"; exit 1; }
+          # 只含 Tkinter 的 onefile 一般在 8~15MB；小于 2MB 基本等于打空了
+          SIZE=$(wc -c < "$BIN")
+          echo "可执行文件 $BIN = $SIZE 字节"
+          if [ "$SIZE" -lt 2000000 ]; then
+            echo "::warning::体积异常小（$SIZE 字节），可能没把 GUI 打进去"
+          fi
+          python - <<'PYCHK'
+          import glob, os
+          arch = glob.glob("packaging/dist/abb-host-gui-*.*")
+          print("压缩包:", arch)
+          assert arch, "没有生成压缩包（build_host.py 的 --no-archive 被误开了？）"
+          for a in arch:
+              print("  %-46s %8.1f KB" % (os.path.basename(a), os.path.getsize(a) / 1024.0))
+          PYCHK
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: abb-host-gui-${{ matrix.tag }}
+          path: packaging/dist/
+          if-no-files-found: error
+          retention-days: 30

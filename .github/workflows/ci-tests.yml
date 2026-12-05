@@ -1,0 +1,169 @@
+# =============================================================================
+#  ci-tests.yml —— 纯 Python 质量门（不编译固件、不打 exe，所以只要 20 秒）
+#
+#  触发：push 到任意分支 / PR / 手动
+#  产物：没有文件产物，只有 绿/红
+#
+#  这一步在查什么：
+#    1) VERSION 和 platformio.ini 的版本号是否一致（不一致 → 烧进去的版本对不上 Release）
+#    2) host/ tools/ packaging/ 里的 .py 语法能不能编译（py_compile 级别）
+#    3) host/ 是不是真的只用标准库（这是能打成免安装小 exe 的前提）
+#    4) 自测脚本能不能跑通：tools/selftest.py、tools/webui_selftest.py、
+#       tools/mkwebui.py --check、tools/check_api_conformance.py
+#    5) webui.h 有没有被 .gitignore 误伤（Arduino IDE 打开工程没有它就编不过）
+#
+#  ★ 那些脚本可能还没写出来。所有这类步骤都用 hashFiles() 做条件：
+#      文件不存在 → 这一步整体 **跳过**（日志里 skipped），
+#      而不是“跑了个空命令 → 绿灯假成功”。最后一列会打印一张状态表，
+#      让你一眼看出是“通过了”还是“根本没测”。
+#
+#  要改哪里：
+#    加/减自测脚本 → 下面的 if: hashFiles(...) 步骤照抄一段
+#    想多测一个 Python 版本 → matrix.python-version（注意 3.8 在新 runner 镜像上
+#      已经不提供了，要测 3.8 得把这个 job 的 runs-on 改成 ubuntu-22.04）
+# =============================================================================
+name: ci tests (python only)
+
+"on":
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: py ${{ matrix.python-version }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12']
+    steps:
+      - name: 取源码
+        uses: actions/checkout@v4
+
+      - name: 装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: 版本号一致性（VERSION vs platformio.ini）
+        run: |
+          set -euo pipefail
+          VER="$(tr -d ' \t\r\n' < VERSION)"
+          INI="$(sed -n 's/^[[:space:]]*string[[:space:]]*=[[:space:]]*//p' platformio.ini | head -n 1 | tr -d '" \t')"
+          echo "VERSION=$VER  platformio.ini=$INI"
+          if [ "$VER" != "$INI" ]; then
+            echo "::error::两处版本号不一致，改 platformio.ini 的 [version] string = $VER"
+            exit 1
+          fi
+          case "$VER" in
+            *[!0-9A-Za-z._-]*) echo "::error::VERSION 里有非法字符: $VER（不能有空格/引号）"; exit 1 ;;
+          esac
+          python -V
+
+      - name: 递归语法检查 host/ tools/ packaging/ webui/
+        # 只在目录真的存在时跑；一个 .py 都没有时给出 warning 而不是假绿
+        if: ${{ hashFiles('host/**/*.py', 'tools/**/*.py', 'packaging/*.py', 'webui/**/*.py') != '' }}
+        run: |
+          set -euo pipefail
+          python - <<'PYEOF'
+          import compileall, pathlib, sys
+          # 用 compileall 包一层 py_compile：能自动跳过不存在的目录，
+          # 并且一个文件一个文件报 SyntaxError（等价于 python -m py_compile 但不会因
+          # “目录不存在”而整个命令失败）。
+          roots = [r for r in ("host", "tools", "packaging", "webui") if pathlib.Path(r).is_dir()]
+          n = sum(len(list(pathlib.Path(r).rglob("*.py"))) for r in roots)
+          print("检查目录: %s   (.py 文件 %d 个)" % (", ".join(roots) or "(无)", n))
+          if n == 0:
+              print("::warning::一个 .py 都没有，这一步无事可做（不是通过，是没测）")
+              raise SystemExit(0)
+          bad = 0
+          for r in roots:
+              if not compileall.compile_dir(r, quiet=1, force=True, legacy=False):
+                  bad += 1
+                  print("::error::%s 里有文件编译不过" % r)
+          print("语法检查结束，失败目录数 = %d" % bad)
+          raise SystemExit(1 if bad else 0)
+          PYEOF
+
+      - name: host/ 是否只用标准库（免安装 exe 的前提）
+        if: ${{ hashFiles('host/**/*.py') != '' }}
+        run: python packaging/build_host.py --check-only
+
+      - name: webui.h 不能被 .gitignore 误伤
+        if: ${{ hashFiles('firmware/esp32s3_arm/webui.h') != '' }}
+        run: |
+          set -euo pipefail
+          if git check-ignore -q firmware/esp32s3_arm/webui.h; then
+            echo "::error::firmware/esp32s3_arm/webui.h 被 .gitignore 规则忽略了。"
+            echo "  它是内嵌网页的生成物，必须入库（别人 clone 下来用 Arduino IDE 直接编译要用）。"
+            echo "  查是哪条规则命中的: git check-ignore -v firmware/esp32s3_arm/webui.h"
+            exit 1
+          fi
+          if ! git ls-files --error-unmatch firmware/esp32s3_arm/webui.h >/dev/null 2>&1; then
+            echo "::error::webui.h 存在于工作区但没被 git 跟踪（忘记 git add 了？）"
+            exit 1
+          fi
+          echo "OK: webui.h 已入库"
+
+      # ---------------------------------------------------------------- 自测脚本
+      # 每一个都是“文件存在才跑”。缺失时整步 skipped（不是 pass）。
+      - name: 端到端自测 tools/selftest.py
+        if: ${{ hashFiles('tools/selftest.py') != '' }}
+        run: python tools/selftest.py
+
+      - name: 内嵌网页自测 tools/webui_selftest.py
+        if: ${{ hashFiles('tools/webui_selftest.py') != '' }}
+        run: python tools/webui_selftest.py
+
+      - name: 生成物一致性 tools/mkwebui.py --check
+        if: ${{ hashFiles('tools/mkwebui.py') != '' }}
+        run: python tools/mkwebui.py --check
+
+      - name: API 契约检查 tools/check_api_conformance.py
+        if: ${{ hashFiles('tools/check_api_conformance.py') != '' }}
+        run: python tools/check_api_conformance.py
+
+      - name: W5500 寄存器表自检 scripts/w5500_defs_test.c
+        # 这份头文件的每个地址/位值都是跟 WIZnet ioLibrary + 3 份 Arduino 移植 + 1 份 Rust
+        # 驱动交叉比对来的；这里用 static_assert 在编译期把关键值钉死，改错一个就编不过。
+        if: ${{ hashFiles('scripts/w5500_defs_test.c') != '' }}
+        run: |
+          gcc -std=c11 -Wall -Wextra -pedantic -I firmware/esp32s3_arm \
+              -o /tmp/w5500_defs_test scripts/w5500_defs_test.c
+          /tmp/w5500_defs_test
+
+      - name: 固件源码交叉引用 tools/c_fwcheck.py
+        # 没有 arduino 工具链时的兜底：括号配对 / include 存在性 / 调用未定义函数
+        if: ${{ hashFiles('tools/c_fwcheck.py') != '' }}
+        run: python tools/c_fwcheck.py firmware/esp32s3_arm
+
+      - name: 状态一览：哪些真的跑了，哪些是被跳过的
+        if: always()
+        run: |
+          python - <<'PYEOF'
+          import os
+          targets = [
+              ("语法检查", ["host", "tools", "packaging", "webui"]),
+              ("selftest", ["tools/selftest.py"]),
+              ("webui_selftest", ["tools/webui_selftest.py"]),
+              ("mkwebui --check", ["tools/mkwebui.py"]),
+              ("api conformance", ["tools/check_api_conformance.py"]),
+              ("w5500 头文件自检", ["scripts/w5500_defs_test.c"]),
+              ("固件交叉引用检查", ["tools/c_fwcheck.py"]),
+          ]
+          print("步骤可用性（文件不存在 = 那一步是 skipped，不等于通过）")
+          for label, paths in targets:
+              hit = [p for p in paths if os.path.exists(p)]
+              state = "可用 (%s)" % ", ".join(hit) if hit else "尚不存在 → skipped"
+              print("  %-16s : %s" % (label, state))
+          PYEOF

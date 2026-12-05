@@ -1,0 +1,570 @@
+# =============================================================================
+#  release.yml —— 打了 v 开头的 tag 就自动发 GitHub Release
+#
+#  触发：push 一个 v* 标签（例如 git tag v1.0.0 && git push origin v1.0.0）
+#        也可以手动跑（但从分支手动跑会被拒绝，见下面 check-tag 步骤）
+#  产物：仓库右侧 Releases 页面里挂好 4 个文件 + 一段中文说明 + sha256 表
+#          ABB5S3-firmware-<ver>-<sha>.zip        固件 + 三种烧写方式
+#          abb-host-gui-win64.zip                 Windows 免安装 GUI
+#          abb-host-gui-linux-x86_64.tar.gz       Linux 免安装 GUI
+#          abb-host-gui-macos-arm64.zip           macOS(Apple Silicon) 免安装 GUI
+#          SHA256SUMS.txt                         上面几个的校验和
+#
+#  ★ 为什么这里是“重新编译一遍”，而不是用 workflow_run 去下载别的 workflow 的产物：
+#    1) workflow_run 只在 **默认分支** 上完成的 run 才触发；tag push 产生的 run 其
+#       分支字段是标签名，不算默认分支 → 收不到通知（这是最常见的坑）。
+#    2) 产物有保留期（这里设 30 天）。发半年前的版本时产物可能已经没了。
+#    3) 竞态：打完 tag 立刻触发，那两个 workflow 可能还没编完，或者编的是**别的
+#       commit**。Release 挂错版本的 bin 比编译慢更要命。
+#    重新编一遍只多花几分钟，换来的是“这个 Release 里的东西一定来自这个 tag 的代码”，
+#    所以选它。
+#
+#  要改哪里：
+#    Release 正文的“本版本改动” → 来自 CHANGELOG.md 最上面一节，改 CHANGELOG 即可
+#    要不要带内嵌网页/文档      → publish  job 的 dist/ 组装那段
+#    权限                       → permissions: contents: write（同时仓库 Settings 里
+#                                 Actions → General → Workflow permissions 建议设
+#                                 Read and write，见 docs/06 第 2 节）
+#  ⚠ 本文件的 flash-pack 步骤与 firmware.yml 里的是一对（搜索 FLASH-PACK-DUPLICATED）
+# =============================================================================
+name: release (tag v* → build + publish)
+
+"on":
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write          # gh release create 需要写 Releases
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false   # 发布中途别取消，否则 Release 半截
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+
+jobs:
+  # ----------------------------------------------------------- 标签检查 --------
+  preflight:
+    name: 检查 tag 与版本
+    runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.chk.outputs.TAG }}
+      ver: ${{ steps.chk.outputs.VER }}
+      sha: ${{ steps.chk.outputs.SHA }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 确认这是 v 标签，且 VERSION 与标签一致
+        id: chk
+        run: |
+          set -euo pipefail
+          REF="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            case "$REF" in v*) : ;; *) echo "::error::手动运行只允许在 v* 标签上点（现在在 $REF）。请改用 git tag v1.0.1 && git push origin v1.0.1"; exit 1 ;; esac
+          fi
+          case "$REF" in
+            v*) VER="${REF#v}" ;;
+            *)  echo "::error::标签名 $REF 不以 v 开头，跳过发布"; exit 1 ;;
+          esac
+          FVER="$(tr -d ' \t\r\n' < VERSION)"
+          if [ "$VER" != "$FVER" ]; then
+            echo "::error::标签是 $REF（版本 $VER），但 VERSION 文件写的是 $FVER。"
+            echo "  以标签为准发布 —— 先决定到底发哪个：改 VERSION + platformio.ini 后重新打标签，"
+            echo "  或者把标签打成 v$FVER。"
+            exit 1
+          fi
+          echo "TAG=$REF" >> "$GITHUB_OUTPUT"
+          echo "VER=$VER" >> "$GITHUB_OUTPUT"
+          echo "SHA=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "要发布: $REF  (commit $(git rev-parse --short=7 HEAD))"
+
+  # ------------------------------------------------------------- 固件 ----------
+  firmware:
+    name: 编固件
+    needs: preflight
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 缓存 PlatformIO 工具链
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}-v1
+          restore-keys: |
+            pio-${{ runner.os }}-
+
+      - name: 安装 PlatformIO Core
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install "platformio~=6.2"
+          python -m platformio --version
+
+      - name: 编译三个环境并记录 size
+        run: |
+          set -euo pipefail
+          python -m platformio run -e esp32s3 -e esp32s3_4m -e esp32s3_psram
+          : > size.txt
+          for E in esp32s3 esp32s3_4m esp32s3_psram; do
+            echo "==================== env: $E ====================" >> size.txt
+            python -m platformio run -e "$E" -t size | tee -a size.txt
+          done
+
+      - name: 收集产物 + merge_bin + 烧写包   # FLASH-PACK-DUPLICATED（与 firmware.yml 同）
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FW_VER='${{ needs.preflight.outputs.ver }}'
+          export PACK='ABB5S3-firmware-'$FW_VER'-${{ needs.preflight.outputs.sha }}'
+          mkdir -p "dist/$PACK"
+
+          find_esptool() {
+            local p
+            p="$(find "$HOME/.platformio/packages" -maxdepth 3 -type f -name 'esptool.py' 2>/dev/null | head -n 1 || true)"
+            if [ -n "$p" ]; then echo "python3 $p"; return 0; fi
+            p="$(find "$HOME/.platformio/packages" -maxdepth 3 -type f -name 'esptool' 2>/dev/null | head -n 1 || true)"
+            if [ -n "$p" ]; then echo "$p"; return 0; fi
+            python3 -m pip install --quiet "esptool>=4.7,<5"
+            echo "python3 -m esptool"
+          }
+          ESPTOOL="$(find_esptool)"
+          echo "使用 esptool: $ESPTOOL"
+          if $ESPTOOL merge_bin --help >/dev/null 2>&1; then MB=merge_bin; else MB=merge-bin; fi
+          merge_env() {
+            local E="$1" SUFFIX="$2"
+            local B=".pio/build/$E" OUT="dist/$PACK/$E"
+            mkdir -p "$OUT"
+            for f in bootloader.bin partitions.bin boot_app0.bin firmware.bin; do
+              test -f "$B/$f" || { echo "::error::$B/$f 不存在"; ls -l "$B" || true; exit 1; }
+              cp "$B/$f" "$OUT/$f"
+            done
+            # ESP32-S3 + Arduino 的固定偏移，一个都不能改：
+            #   0x0 bootloader / 0x8000 partitions / 0xe000 boot_app0 / 0x10000 app
+            $ESPTOOL --chip esp32s3 "$MB" -o "$OUT/ABB5S3-$FW_VER-merged-0x0$SUFFIX.bin" \
+              0x0 "$OUT/bootloader.bin" 0x8000 "$OUT/partitions.bin" \
+              0xe000 "$OUT/boot_app0.bin" 0x10000 "$OUT/firmware.bin"
+            MAGIC="$(od -An -tx1 -N1 "$OUT/ABB5S3-$FW_VER-merged-0x0$SUFFIX.bin" | tr -d ' ')"
+            [ "$MAGIC" = "e9" ] || { echo "::error::合并镜像首字节 0x$MAGIC != 0xe9"; exit 1; }
+          }
+          merge_env esp32s3 ''
+          merge_env esp32s3_4m '-4m'
+          mkdir -p "dist/$PACK/esp32s3_psram"
+          for f in bootloader.bin partitions.bin boot_app0.bin firmware.bin; do
+            cp ".pio/build/esp32s3_psram/$f" "dist/$PACK/esp32s3_psram/$f"
+          done
+          cp size.txt "dist/$PACK/size.txt"
+          find "dist/$PACK" -type f | sort | sed 's/^/  + /'
+
+      - name: 生成烧写脚本与说明   # FLASH-PACK-DUPLICATED 后半（与 firmware.yml 一致）
+        shell: bash
+        env:
+          PACK: ABB5S3-firmware-${{ needs.preflight.outputs.ver }}-${{ needs.preflight.outputs.sha }}
+        run: |
+          set -euo pipefail
+          D="dist/$PACK"
+
+          cat > "$D/flash.sh" <<'FLASHSH'
+          #!/usr/bin/env bash
+          # 烧写（Linux/macOS）。用法:  ./flash.sh [串口号]   例: ./flash.sh /dev/ttyACM0
+          set -eu
+          cd "$(dirname "$0")"
+          PORT="${1:-}"
+          IMG="$(ls -1 */ABB5S3-*-merged-0x0.bin 2>/dev/null | grep -v -- '-4m' | head -n 1 || true)"
+          [ -n "$IMG" ] || { echo "没找到 merged bin，请改用 python flash.py --split"; exit 1; }
+          ESPTOOL=""
+          command -v esptool.py >/dev/null 2>&1 && ESPTOOL="esptool.py"
+          [ -z "$ESPTOOL" ] && command -v esptool >/dev/null 2>&1 && ESPTOOL="esptool"
+          [ -z "$ESPTOOL" ] && python3 -c 'import esptool' 2>/dev/null && ESPTOOL="python3 -m esptool"
+          if [ -z "$ESPTOOL" ]; then
+            echo "本机没有 esptool。装一下（只需要一次）:"
+            echo "  python3 -m pip install \"esptool>=4.7,<5\""
+            exit 2
+          fi
+          [ -n "$PORT" ] || { echo "先看看有哪个串口: $ESPTOOL --list-ports"; echo "然后: ./flash.sh /dev/ttyACM0"; exit 1; }
+          echo "把 $IMG 写到 $PORT 的 0x0 ..."
+          $ESPTOOL --chip esp32s3 --port "$PORT" --before default_reset --after hard_reset \
+                   write_flash --flash_mode dio --flash_size detect 0x0 "$IMG"
+          echo "完成，板子会自动复位。"
+          FLASHSH
+          chmod +x "$D/flash.sh"
+
+          cat > "$D/flash.bat" <<'FLASHBAT'
+          @echo off
+          rem 烧写（Windows）。双击运行，或命令行: flash.bat COM5
+          setlocal
+          cd /d "%~dp0"
+          set "PORT=%~1"
+          set "ESPTOOL="
+          where esptool.exe >nul 2>nul && set "ESPTOOL=esptool.exe"
+          if not defined ESPTOOL py -m esptool --version >nul 2>nul && set "ESPTOOL=py -m esptool"
+          if not defined ESPTOOL python -m esptool --version >nul 2>nul && set "ESPTOOL=python -m esptool"
+          if not defined ESPTOOL (
+            echo 没有 esptool。要不要现在用 pip 装一个？只需一次。 [Y/n]
+            set /p ANS=
+            if /i not "%ANS%"=="n" python -m pip install "esptool>=4.7,<5"
+            set "ESPTOOL=python -m esptool"
+          )
+          if "%PORT%"=="" (
+            echo 先列出串口: %ESPTOOL% --list-ports
+            echo 然后运行:   flash.bat COM5
+            exit /b 1
+          )
+          for /f "delims=" %%F in ('dir /b /a-d esp32s3\ABB5S3-*-merged-0x0.bin 2^>nul') do set "IMG=esp32s3\%%F"
+          if not defined IMG (
+            echo 没找到 esp32s3\ABB5S3-*-merged-0x0.bin，用 flash.py 或按 README_FLASH.txt 分文件烧
+            exit /b 1
+          )
+          echo 写入 %IMG% 到 %PORT% 的 0x0 ...
+          %ESPTOOL% --chip esp32s3 --port %PORT% --before default_reset --after hard_reset write_flash --flash_mode dio --flash_size detect 0x0 "%IMG%"
+          echo 完成（板子自动复位）。按任意键退出。
+          pause >nul
+          FLASHBAT
+          sed -i 's/$/\r/' "$D/flash.bat"
+
+          cat > "$D/flash.py" <<'FLASHPY'
+          #!/usr/bin/env python3
+          """一条命令烧写。用法:
+              python flash.py                 # 列出串口后退出
+              python flash.py /dev/ttyACM0    # 烧 8MB 版本
+              python flash.py COM5 --4m       # 烧 4MB 版本
+              python flash.py COM5 --split    # 用四个分文件烧（不用 merged）
+          """
+          import glob
+          import os
+          import subprocess
+          import sys
+
+          HERE = os.path.dirname(os.path.abspath(__file__))
+          os.chdir(HERE)
+          argv = sys.argv[1:]
+          split = "--split" in argv
+          want4m = "--4m" in argv
+          port = next((a for a in argv if not a.startswith("--")), None)
+
+
+          def esptool_cmd():
+              for cand in (["esptool.py"], ["esptool"], [sys.executable, "-m", "esptool"]):
+                  try:
+                      if subprocess.call(cand + ["--version"], stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL) == 0:
+                          return cand
+                  except OSError:
+                      pass
+              print("没有 esptool，请先执行:  python -m pip install \"esptool>=4.7,<5\"")
+              sys.exit(2)
+
+
+          cmd = esptool_cmd()
+          if not port:
+              print("没给串口号。当前能看到的串口：")
+              subprocess.call(cmd + ["--list-ports"])
+              print("\n再执行一次，例如:  python flash.py /dev/ttyACM0   （Windows 写 COM5）")
+              sys.exit(1)
+
+          env = "esp32s3_4m" if want4m else "esp32s3"
+          if split:
+              parts = [(0x0, "bootloader.bin"), (0x8000, "partitions.bin"),
+                       (0xE000, "boot_app0.bin"), (0x10000, "firmware.bin")]
+              addrs = []
+              for addr, name in parts:
+                  p = os.path.join(env, name)
+                  if not os.path.isfile(p):
+                      print("缺少 " + p)
+                      sys.exit(1)
+                  addrs += [hex(addr), p]
+          else:
+              hits = sorted(glob.glob(os.path.join(env, "ABB5S3-*-merged-0x0*.bin")))
+              if not hits:
+                  print("找不到 merged 镜像，改用:  python flash.py %s --split" % port)
+                  sys.exit(1)
+              addrs = ["0x0", hits[0]]
+
+          full = cmd + ["--chip", "esp32s3", "--port", port,
+                        "--before", "default_reset", "--after", "hard_reset",
+                        "--baud", "921600", "write_flash", "--flash_mode", "dio",
+                        "--flash_size", "detect"] + addrs
+          print("执行: " + " ".join(full))
+          sys.exit(subprocess.call(full))
+          FLASHPY
+
+          cat > "$D/README_FLASH.txt" <<'RDDOC'
+          ABB5-S3 固件烧包 —— 三种烧写方式，任选一种
+          =====================================================================
+          目录里有什么
+            esp32s3/            8MB flash 板子用的（DevKitC-1 N8、N8R8 等）
+              ABB5S3-<ver>-merged-0x0.bin   ← 推荐：整片镜像，只写这一个
+              bootloader.bin partitions.bin boot_app0.bin firmware.bin  ← 分文件
+            esp32s3_4m/         4MB flash 板子用的（merged 文件名带 -4m）
+            esp32s3_psram/      带 OPI PSRAM 的板子用的（只有分文件）
+            size.txt            flash/RAM 占用
+            flash.sh / flash.bat / flash.py  三种烧写入口
+
+          ⚠ 8MB 和 4MB 的镜像**不能混用**：分区表长度不同，烧错会反复重启。
+
+          ---------------------------------------------------------------------
+          方式 1：用现成脚本（最快，只需要装过 esptool）
+            Windows:  flash.bat COM5      （双击会先列串口提示）
+            Linux/macOS:  ./flash.sh /dev/ttyACM0   或  python flash.py /dev/ttyACM0
+            没装 esptool:  python -m pip install "esptool>=4.7,<5"
+            串口号： Windows 设备管理器 → 端口(COM 和 LPT)；Linux: ls /dev/ttyACM*
+            提醒：部分 S3 板子首次烧写要按住 BOOT 键再插 USB，且要用数据线。
+
+          ---------------------------------------------------------------------
+          方式 2：esptool 手敲
+            python -m esptool --chip esp32s3 -p COM5 -b 921600 --before default_reset \
+              --after hard_reset write_flash --flash_mode dio --flash_size detect \
+              0x0 ABB5S3-<ver>-merged-0x0.bin
+            分文件烧（偏移必须一模一样）：
+              0x0     bootloader.bin
+              0x8000  partitions.bin
+              0xe000  boot_app0.bin
+              0x10000 firmware.bin
+
+          ---------------------------------------------------------------------
+          方式 3：不碰命令行
+            a) Arduino IDE：打开 firmware/esp32s3_arm/esp32s3_arm.ino，装 esp32 板卡包，
+               选 ESP32S3 Dev Module → Upload。
+            b) PlatformIO(VSCode)：clone 仓库，底部点 ✔ 和 →，自动用根目录 platformio.ini。
+
+          ---------------------------------------------------------------------
+          烧完之后
+            默认静态 IP 192.168.1.66 / 255.255.255.0；电脑设 192.168.1.100 同网段
+            浏览器打开 http://192.168.1.66   （内嵌上位机）
+            telnet 192.168.1.66 5000 → 敲 HELLO   （ACP 文本协议）
+            USB-CDC 日志口 115200；上电默认舵机不使能，要 SERVO ON 才动
+
+          ---------------------------------------------------------------------
+          烧不进去时先看这几句
+            "Failed to connect to ESP32-S3: No serial data received" → 按住 BOOT 重插/换数据线
+            "Invalid head of magic byte" / 烧完一直乱码重启          → 偏移错或 4MB/8MB 用混
+            "Invalid chip id"                                        → --chip 没写 esp32s3
+            "Flash size mismatch"                                    → 镜像容量与模组不符
+            "serial port is busy"                                    → 关掉上位机/串口监视器
+          =====================================================================
+          RDDOC
+
+          find "$D" -type f | sort | sed 's/^/  + /'
+
+      - name: 压成单个 zip（Release 要的是文件）
+        env:
+          PACK: ABB5S3-firmware-${{ needs.preflight.outputs.ver }}-${{ needs.preflight.outputs.sha }}
+        run: |
+          set -euo pipefail
+          cd dist
+          zip -r -q "$PACK.zip" "$PACK"
+          ls -l "$PACK.zip"
+          sha256sum "$PACK.zip" | awk '{print $1"  "$2}'
+
+      - name: 上传到本次 run（给 publish 用）
+        uses: actions/upload-artifact@v4
+        with:
+          name: rel-fw-zip
+          path: dist/ABB5S3-firmware-${{ needs.preflight.outputs.ver }}-${{ needs.preflight.outputs.sha }}.zip
+          if-no-files-found: error
+
+  # ---------------------------------------------------------- 上位机 GUI -------
+  host:
+    name: 打 GUI ${{ matrix.tag }}
+    needs: preflight
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            tag: win64
+          - os: ubuntu-22.04
+            tag: linux-x86_64
+          - os: macos-14
+            tag: macos-arm64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 安装 PyInstaller
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install "pyinstaller>=6,<7"
+      - name: 打包
+        run: python packaging/build_host.py --suffix '${{ matrix.tag }}' --version '${{ needs.preflight.outputs.ver }}'
+      - name: 只把压缩包交给 publish
+        run: |
+          set -euo pipefail
+          mkdir -p rel
+          mv packaging/dist/abb-host-gui-${{ matrix.tag }}.* rel/
+          ls -l rel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rel-host-${{ matrix.tag }}
+          path: rel/
+          if-no-files-found: error
+
+  # ------------------------------------------------------------- 发布 ----------
+  publish:
+    name: 发 GitHub Release
+    needs: [preflight, firmware, host]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.preflight.outputs.tag }}
+      VER: ${{ needs.preflight.outputs.ver }}
+      SHA: ${{ needs.preflight.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 收集所有待发布文件
+        uses: actions/download-artifact@v4
+        with:
+          pattern: rel-*
+          path: incoming
+
+      - name: 组装 dist/
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find incoming -type f -print | sort | sed 's/^/  找到 /'
+          # 固件包（已经是 .zip 文件）
+          mv incoming/rel-fw-zip/*.zip dist/
+          # 三个系统的 GUI 压缩包
+          for D in incoming/rel-host-*; do mv "$D"/* dist/; done
+          ls -l dist
+
+      - name: 生成 sha256 清单
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: 写 Release 正文
+        run: |
+          set -euo pipefail
+          python - <<'PYEOF'
+          import os, pathlib, re, sys
+
+          ver = os.environ["VER"]
+          tag = os.environ["TAG"]
+          sha = os.environ["SHA"]
+
+          # ---- 从 CHANGELOG.md 取最上面一版（从第一个 "## [" 到下一个 "## " 之前）----
+          body = ""
+          p = pathlib.Path("CHANGELOG.md")
+          if p.is_file():
+              lines = p.read_text(encoding="utf-8").splitlines()
+              out, grab = [], False
+              for ln in lines:
+                  if not grab and re.match(r"^##\s+\[?", ln):
+                      if re.match(r"^##\s+\[?Unreleased", ln, re.I):
+                          continue
+                      grab = True
+                  elif grab and re.match(r"^##\s+", ln):
+                      break
+                  if grab:
+                      out.append(ln)
+              body = "\n".join(out).strip()
+          # 正文已经有 "## v1.0.0" 这个标题了，把 CHANGELOG 那行重复的节标题去掉
+          if body.startswith("## "):
+              body = "\n".join(body.split("\n")[1:]).lstrip("\n")
+          if not body:
+              body = "（CHANGELOG.md 里没找到本节，请补上再发下一版）"
+
+          # ---- 文件清单 + 校验和表 ----
+          files = sorted(f for f in os.listdir("dist") if f != "SHA256SUMS.txt")
+          table = ["| 文件 | 用途 |", "|---|---|"]
+          desc = {
+              "win64": "Windows 10/11 免安装上位机（解压后双击）",
+              "linux-x86_64": "Linux x86_64 免安装上位机（chmod +x 后运行）",
+              "macos-arm64": "macOS Apple Silicon 免安装上位机（右键打开一次即可）",
+          }
+          for f in files:
+              hint = "固件 + 烧写脚本（8MB/4MB/PSRAM 三种环境）" if f.startswith("ABB5S3-firmware") else "?"
+              for k, v in desc.items():
+                  if k in f:
+                      hint = v
+              table.append("| `%s` | %s |" % (f, hint))
+          sums = []
+          sp = pathlib.Path("dist/SHA256SUMS.txt")
+          if sp.is_file():
+              for ln in sp.read_text(encoding="utf-8").splitlines():
+                  if ln.strip():
+                      h, _, n = ln.partition("  ")
+                      sums.append("| `%s` | `%s...` |" % (n, h[:16]))
+          notes = "\n".join([
+              "## %s" % tag,
+              "",
+              "固件版本 `%s`，commit `%s`。以下内容由 GitHub Actions 在这个 tag 的代码上**现场编译**产出。" % (ver, sha),
+              "",
+              "### 本版本改动（取自 CHANGELOG.md）",
+              "",
+              body,
+              "",
+              "### 怎么烧固件",
+              "",
+              "1. 下载 `ABB5S3-firmware-*.zip`，**解压**；",
+              "2. Windows 双击 `flash.bat COM5`（COM 号在设备管理器里看）；",
+              "   Linux/macOS 执行 `./flash.sh /dev/ttyACM0` 或 `python flash.py /dev/ttyACM0`；",
+              "3. 不想装任何工具就用 Arduino IDE 打开 `firmware/esp32s3_arm/esp32s3_arm.ino` 直接上传。",
+              "",
+              "包里的 `README_FLASH.txt` 有全部三种方式和常见报错对照表。",
+              "8MB 板子烧 `esp32s3/`，4MB 板子烧 `esp32s3_4m/`，**别混用**。",
+              "",
+              "### 上位机（GUI）怎么装",
+              "",
+              "* **Windows**：下 `abb-host-gui-win64.zip` → 解压（别在压缩包里直接双击）→ 运行 exe。",
+              "  弹蓝色 SmartScreen 就点 [更多信息] → [仍要运行]；Defender 若误报，把该目录加入排除项。",
+              "* **macOS**（M 系列芯片）：下 `abb-host-gui-macos-arm64.zip` → 解压 → **右键**点程序选 [打开]。",
+              "  提示“身份不明的开发者/已损坏”时在终端执行：`xattr -dr com.apple.quarantine abb-host-gui`",
+              "  并先 `chmod +x abb-host-gui`。",
+              "* **Linux**：下 `abb-host-gui-linux-x86_64.tar.gz` → `tar xzf` → `chmod +x abb-host-gui` → `./abb-host-gui`。",
+              "",
+              "连臂前把电脑 IP 设成 `192.168.1.100/24`，臂默认 `192.168.1.66`（网页 http://192.168.1.66 ，ACP 端口 5000）。",
+              "",
+              "### 文件用途",
+              "",
+              "\n".join(table),
+              "",
+              "### SHA256 校验和",
+              "",
+              "| 文件 | sha256 前 16 位 |",
+              "|---|---|",
+              "\n".join(sums),
+              "",
+              "> 完整校验和见 `SHA256SUMS.txt`。用 `sha256sum -c SHA256SUMS.txt` 核对。",
+              "",
+          ])
+          pathlib.Path("release-notes.md").write_text(notes, encoding="utf-8")
+          print(notes[:1500])
+          print("... (总长 %d 字符)" % len(notes))
+          PYEOF
+
+      - name: 创建/更新 Release 并上传附件
+        run: |
+          set -euo pipefail
+          gh --version | head -n 1
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在（可能是重跑），更新正文并覆盖附件"
+            gh release edit "$TAG" --title "ABB5-S3 机械臂 $TAG（固件 + PC 上位机）" \
+                                 --notes-file release-notes.md
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "ABB5-S3 机械臂 $TAG（固件 + PC 上位机）" \
+              --notes-file release-notes.md \
+              --target "$GITHUB_SHA"
+          fi
+          echo "发布完成: $(gh release view "$TAG" --json url -q .url)"

@@ -1,0 +1,44 @@
+# EditorConfig —— 让 VSCode / CLion / Arduino IDE 外围编辑器别再乱改缩进
+# 规范网站: https://editorconfig.org  （VSCode 需装 EditorConfig 插件才生效）
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# --- YAML / GitHub Actions：必须 2 空格，且严禁用 Tab（Tab 会让 Actions 直接报错）---
+[*.{yml,yaml}]
+indent_size = 2
+
+# --- 配置/清单类 -------------------------------------------------------------
+[*.ini]
+indent_size = 4
+
+[*.{json,toml}]
+indent_size = 2
+
+[*.{md,txt}]
+indent_size = 2
+trim_trailing_whitespace = false
+
+# --- 固件 C/C++：源码里已用空格对齐注释块，保持 4 ---------------------------
+[*.{c,h,cpp,hpp,ino}]
+indent_size = 4
+
+# --- shell 用 Tab 还是空格都能跑，但为统一用 4 空格 -------------------------
+[*.sh]
+indent_size = 4
+
+# --- Windows 批处理必须 CRLF（和 .gitattributes 保持一致）------------------
+[*.{bat,cmd}]
+end_of_line = crlf
+indent_size = 4
+
+# --- 生成的文件，不要格式化它（内嵌网页整块塞进字符数组）--------------------
+[firmware/esp32s3_arm/webui.h]
+max_line_length = off
+trim_trailing_whitespace = false

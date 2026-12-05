@@ -12,9 +12,9 @@
 #include "arm.h"
 #include "pca9685.h"
 #include <string.h>
+#include <strings.h>   // strcasecmp/strcasestr 在这里声明，别指望传递包含
 #include <ctype.h>
 #include <stdarg.h>
-#include <strings.h>
 
 // ------------------------------------------------------------ 程序存储 -------
 static char     g_text[PRG_MAX_BYTES + 2];

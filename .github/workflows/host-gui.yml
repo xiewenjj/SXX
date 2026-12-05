@@ -3,25 +3,26 @@
 #
 #  触发：push 到任意分支 / PR / 手动 / 打 v* 标签（标签这次只是顺手再出一份产物，
 #        Release 里的包由 release.yml 自己重编，不依赖这里）
-#  产物：三个 artifact
-#        abb-host-gui-win64 / abb-host-gui-linux-x86_64 / abb-host-gui-macos-arm64
-#        下载下来就是 zip，里面是 免执行程序 + 启动先看.txt + SHA256SUMS.txt
+#  产物：**默认只出 Windows 那一份** —— artifact 名 abb-host-gui-win64，
+#        下载即 zip，里面 abb-host-gui.exe（免安装，双击运行）+ 启动先看.txt + SHA256SUMS.txt
 #
-#  ★ 为什么必须开三个操作系统的机器（matrix）：
-#    PyInstaller **不能交叉编译**。在 Linux 上永远打不出 .exe，
-#    Windows 上的 abb-host-gui.exe 只能由 windows runner 产出，
-#    macOS 的 arm64 包只能由 macos runner 产出。少一个 runner 就少一个平台的包。
+#  ★ 为什么 .exe 只能由 windows runner 产出：
+#    PyInstaller **不能交叉编译**，在 Linux/macOS 上永远打不出 .exe。
+#    现在只跑一个 windows job（最快、最省 Actions 额度；私有仓库 macOS 是 10 倍计费的）。
+#
+#  ★ 以后要 Linux / macOS 包：把下面 matrix.include 里被注释的两行取消注释就行，
+#    build_host.py 会按当前系统自动选 zip / tar.gz，别处不用改。
 #
 #  ★ PyInstaller 的参数只在 packaging/build_host.py 里写一份（唯一真相来源）。
 #    要改打包方式（换名字/加图标/加文件），改那个脚本，不要在这里堆参数。
 #
 #  要改哪里：
 #    支持的 Python 版本 → 下面 python-version
-#    加一个平台          → matrix.include 再加一行（os + tag）
+#    加一个平台          → matrix.include 取消注释那两行（os + tag）
 #    runner 标签失效     → windows-latest / ubuntu-22.04 / macos-14 改成 *-latest
 #    入口文件名变了      → packaging/build_host.py 的 ENTRY_CANDIDATES
 # =============================================================================
-name: host GUI (PyInstaller, 3 OS)
+name: host GUI (PyInstaller → Windows exe)
 
 "on":
   push:
@@ -39,6 +40,10 @@ concurrency:
 
 env:
   PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  # Windows runner 的控制台代码页不是 UTF-8，Python 一打印中文就抛 UnicodeEncodeError
+  # （本项目在“体检”那一步真踩过：'charmap' codec can't encode characters）。
+  # 环境变量层解决 + build_host.py 里 reconfigure 兜底，双保险。
+  PYTHONIOENCODING: 'utf-8'
 
 jobs:
   pack:
@@ -51,10 +56,11 @@ jobs:
         include:
           - os: windows-latest
             tag: win64
-          - os: ubuntu-22.04
-            tag: linux-x86_64
-          - os: macos-14
-            tag: macos-arm64
+          # ↓ 现在只要 Windows 版，所以这两行先注释；要多平台就取消注释
+          # - os: ubuntu-22.04
+          #   tag: linux-x86_64
+          # - os: macos-14
+          #   tag: macos-arm64
     defaults:
       run:
         shell: bash             # 三个系统统一用 bash（Windows runner 自带 Git for Windows 的 bash）

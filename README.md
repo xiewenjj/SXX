@@ -43,7 +43,7 @@ bash push.sh            # 一次性把当前目录推到你在 GitHub 上建好�
 
 | | 内嵌 Web 上位机 | PC 桌面上位机 |
 |---|---|---|
-| 打开方式 | 浏览器访问 `http://192.168.1.66`（手机/平板也行）| `python host/gui_app.py` 或 Release 里的 `abb-host-gui.exe` |
+| 打开方式 | 浏览器访问 `http://192.168.1.66`（手机/平板也行）| `python host/gui_app.py` 或 Actions/Release 里的 `abb-host-gui-win64.zip` → 解压双击 exe |
 | 需要装什么 | 什么都不用（网页存在 Flash 里）| Python 3.8+（只用标准库）；exe 版免装 |
 | 通道 | WebSocket `/ws`，同一套文本协议 | TCP `5000`，同一套文本协议 |
 | 页数 | 总览/手动/点位/程序/PLC·Modbus/配置/终端 | 连接+8 页（含示波曲线、PLC 桥、CSV 导入导出）|
@@ -81,7 +81,7 @@ webui/                   内嵌 Web 上位机源码（HTML/CSS/JS，无任何外
 tools/                   arm_sim / plc_sim / selftest / mkwebui / webui_selftest / c_fwcheck / check_api_conformance
 docs/                    00 方案 · 01 接线 · 02 ACP 协议 · 03 Modbus 点表 · 04 示教指令 · 05 上手调试 · 06 云端编译 · 07 上位机 API
 plc/                     各家 PLC 侧的对接示例（S7-1200 / S7-200Smart / FX5U / 信捷 / Modbus 调试工具）
-.github/workflows/       云端编译（固件三 env）· GUI 三平台打包 · 质量门 · tag 自动 Release
+.github/workflows/       云端编译（固件三 env）· GUI 打包（默认只出 Windows exe）· 质量门 · tag 自动 Release
 packaging/               PyInstaller 参数唯一来源（本地和 CI 同一命令）
 ```
 

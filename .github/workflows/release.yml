@@ -372,6 +372,10 @@ jobs:
 
   # ---------------------------------------------------------- 上位机 GUI -------
   host:
+    env:
+      # 与 host-gui.yml 同理：Windows runner 的控制台代码页不是 UTF-8，
+      # Python 打印中文会抛 UnicodeEncodeError 把打包步骤打死（本项目踩过）
+      PYTHONIOENCODING: 'utf-8'
     name: 打 GUI ${{ matrix.tag }}
     needs: preflight
     runs-on: ${{ matrix.os }}
@@ -382,10 +386,11 @@ jobs:
         include:
           - os: windows-latest
             tag: win64
-          - os: ubuntu-22.04
-            tag: linux-x86_64
-          - os: macos-14
-            tag: macos-arm64
+          # 与 host-gui.yml 保持一致：默认只出 Windows 包
+          # - os: ubuntu-22.04
+          #   tag: linux-x86_64
+          # - os: macos-14
+          #   tag: macos-arm64
     defaults:
       run:
         shell: bash
@@ -488,8 +493,8 @@ jobs:
           table = ["| 文件 | 用途 |", "|---|---|"]
           desc = {
               "win64": "Windows 10/11 免安装上位机（解压后双击）",
-              "linux-x86_64": "Linux x86_64 免安装上位机（chmod +x 后运行）",
-              "macos-arm64": "macOS Apple Silicon 免安装上位机（右键打开一次即可）",
+              "linux-x86_64": "（默认不构建，需自行打开 matrix 注释）Linux x86_64 上位机",
+              "macos-arm64": "（默认不构建，需自行打开 matrix 注释）macOS Apple Silicon 上位机",
           }
           for f in files:
               hint = "固件 + 烧写脚本（8MB/4MB/PSRAM 三种环境）" if f.startswith("ABB5S3-firmware") else "?"

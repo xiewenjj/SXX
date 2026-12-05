@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import hashlib
 import os
 import platform
@@ -301,7 +302,48 @@ def make_archive(files: list, tag: str, out_dir: Path, prefix: str) -> Path:
 # --------------------------------------------------------------------------- #
 # 主流程
 # --------------------------------------------------------------------------- #
+def _utf8_stdio():
+    """把 stdout/stderr 强制成 UTF-8（实在写不出的字自动变 '?'）。
+
+    为什么专门写这个：Windows 上 sys.stdout 的编码跟随控制台代码页 —— GitHub 的
+    windows runner 常见是 cp1252，于是本脚本里任何一句中文 print 都会抛
+
+        UnicodeEncodeError: 'charmap' codec can't encode characters in position 0-1
+
+    把整条 CI 步骤打死（Linux/macOS runner 默认 UTF-8，所以只有 win job 红，很容易被
+    误判成“PyInstaller 装不上”）。先试 reconfigure；不可用就退回用底层 buffer 包一层
+    errors='replace' 的 TextIOWrapper；再不行由 say() 兜底 ——
+    **绝不允许因为“说不出话”而让打包流程失败。**
+    """
+    for name in ("stdout", "stderr"):
+        s = getattr(sys, name, None)
+        if s is None:
+            continue
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+            continue
+        except (AttributeError, ValueError, OSError):
+            pass
+        try:
+            buf = s.buffer                       # 极端环境（stdout 被换成非 TextIOWrapper）的退路
+            setattr(sys, name, io.TextIOWrapper(buf, encoding="utf-8", errors="replace",
+                                                line_buffering=True))
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+def say(msg="", to_err=False):
+    """安全打印：编码再刁钻也不因为打印中文而中断打包。"""
+    stream = sys.stderr if to_err else sys.stdout
+    try:
+        print(msg, file=stream)
+    except UnicodeEncodeError:
+        enc = getattr(stream, "encoding", None) or "ascii"
+        print(str(msg).encode(enc, "replace").decode(enc, "replace"), file=stream)
+
+
 def main(argv=None) -> int:
+    _utf8_stdio()          # 第一件事：别让中文打印把 Windows CI 打挂
     ap = argparse.ArgumentParser(
         prog="build_host.py",
         description="打包 host/ 的 Tkinter 上位机为免安装单文件（本地与 CI 同一条命令）",

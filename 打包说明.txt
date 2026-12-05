@@ -1,29 +1,34 @@
-ABB5-S3 机械臂上位机 + PLC 联动  ——  全量源码包 v1.0.0（修订 2：修 CI 编译配置）
+ABB5-S3 机械臂上位机 + PLC 联动  ——  全量源码包 v1.0.0（修订 3：只要 Windows）
 =====================================================================
-本次修订（第一次 GitHub 编译失败 UndefinedEnvPlatformError 之后）：
-  1) platformio.ini [env] 补 platform = espressif32@^6.8.0   ← 报错的直接原因
-  2) config.h 的 CFG_HOME_ANG 是非法宏写法（宏名不能带方括号）→ 改数组常量
-  3) acp.cpp 的 STA/TST di/do 位序纠正为“最左=IN0”（与 docs/02·仿真器·GUI 一致）
-  4) modbus.cpp 主站帧缓冲整块清零（原来只清 12 字节，FC15 会带出上一帧的位）
-  5) net.cpp HTTP 解析越界写 1 字节 → rx 缓冲 +1
-  6) 5 个 .cpp 补 #include <strings.h>（strcasecmp 不一定被隐式声明）
-  7) pca9685.cpp 加 arduino-esp32 2.x/3.x 的 Wire.begin/setClock 版本分支
-  8) firmware.yml 改为逐 env 编译，一次报全三套错误，失败也上传 buildlogs/
-  9) docs/06 §7 增补这两条报错的自查方法
+本次修订（第二次 CI 实战：win64 job 报 UnicodeEncodeError 之后）
+  1) host-gui.yml / release.yml 的 GUI matrix 改成【只打 Windows】
+     → 产物 = abb-host-gui-win64.zip，里面 abb-host-gui.exe 免安装双击
+     Linux/macOS 两行已注释保留，取消注释即恢复（PyInstaller 不能交叉编译，
+     exe 只能由 windows runner 出）
+  2) packaging/build_host.py 的 main() 第一步调 _utf8_stdio()
+     → 修 'charmap' codec can't encode characters（Windows 控制台默认 cp1252，
+       脚本一打印中文就抛异常，导致“Linux 绿、Windows 红”）；另加 say() 兜底
+  3) 两个 workflow 的 env 加 PYTHONIOENCODING=utf-8（双保险）
+  4) teach.cpp 补漏掉的 #include <strings.h>（上一轮批量补丁的锚点没命中，
+     被新加的静态检查抓出来）
+  5) docs/06：§4.2 改成“默认只出 Windows”，§7 增补 charmap 报错的成因/修法/本地自查方法
 
-内容：78 个文件，未压缩 1.69 MB（已排除 zip 自身、__pycache__、.pio、临时截图）
+上一轮（修订 2）的修复仍在：platformio.ini 的 platform 行、config.h 非法宏、
+acp.cpp 的 di/do 位序、modbus.cpp 主站帧缓冲清零、net.cpp rx 越界、core 2.x/3.x 分支、
+firmware.yml 逐 env 一次报全三套错误。
 
-最快上手（只要有 Python 3.8+，不需要硬件）
-  python3 tools/plc_sim.py --port 5021 --auto &
-  python3 tools/arm_sim.py --mb-mode ARM --plc 127.0.0.1 --plc-port 5021 --demo-prg &
-  python3 host/gui_app.py --host 127.0.0.1 --port 5000
-  python3 tools/selftest.py     # 65 项端到端断言（本次修订后仍全绿）
+内容：78 个文件，未压缩 0.00 MB
 
-产物是不是 exe —— 三条 workflow 分清楚：
-  firmware.yml → 固件 .bin（firmware.bin/bootloader.bin/partitions.bin/boot_app0.bin
-                 + merged-0x0 整片镜像 + flash.sh/.bat/.py）【不是 exe】
-  host-gui.yml → PC 图形上位机：Windows job 产出 abb-host-gui.exe（免安装双击），
-                 ubuntu job 出 .tar.gz，macos-14 job 出 arm64 包；PyInstaller 不能交叉编译，
-                 所以 .exe 只能来自 windows job
-  ci-tests.yml → 不产出文件，只有绿/红
-  内嵌 Web 上位机不需要 exe：浏览器直接开 http://<板的IP>
+现在就能验证（不需要硬件、不需要 Windows）
+  python3 -I tools/selftest.py                       # 65 项端到端
+  python3 -I tools/check_api_conformance.py          # GUI↔协议核↔文档
+  python3 -I tools/c_fwcheck.py firmware/esp32s3_arm # 固件静态检查
+  python3 -I tools/webui_selftest.py                 # 内嵌网页
+  python3 -I host/tests/test_gui_smoke.py            # Tk GUI（109 项）
+  gcc -std=c11 -Wall -Wextra -pedantic -I firmware/esp32s3_arm \
+      -o /tmp/h scripts/w5500_defs_test.c && /tmp/h    # W5500 寄存器表自检
+
+拿 Windows 版 exe 的唯一途径：把本包内容推到 GitHub →
+  Actions → “host GUI (PyInstaller → Windows exe)” → win64 job 绿了以后
+  在 Artifacts 里下载 abb-host-gui-win64.zip
+（本地这台机器没有 Windows、没有 PyInstaller、也没有网络，所以打不出 exe，只能云端出）

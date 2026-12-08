@@ -153,7 +153,7 @@ class MainWindow(QMainWindow):
         self.progress = QProgressBar(); self.progress.setRange(0, 100); self.progress.setValue(0)
         self.progress_label = QLabel("等待检测任务")
         left.addWidget(self.progress_label); left.addWidget(self.progress)
-        left.setMinimumWidth(350); splitter.addWidget(left_panel)
+        left_panel.setMinimumWidth(350); splitter.addWidget(left_panel)
 
         center_panel = QWidget(); center = QVBoxLayout(center_panel); center.setContentsMargins(0, 0, 0, 0)
         self.image_tabs = QTabWidget()

@@ -1,0 +1,17 @@
+{
+  "model_path": "",
+  "confidence": 0.25,
+  "image_size": 640,
+  "device": "",
+  "preprocess": true,
+  "color_correction": true,
+  "suppress_highlights": false,
+  "grade": {
+    "grade1_max_percent": 1.0,
+    "grade2_max_percent": 5.0,
+    "black_spot_weight": 1.0,
+    "disease_spot_weight": 1.2,
+    "sunburn_weight": 1.1,
+    "blossom_end_rot_weight": 1.5
+  }
+}

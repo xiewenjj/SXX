@@ -1,0 +1,12 @@
+# 数据集目录示例，需按实际路径修改。
+# 标注类别顺序必须与 labels 中的类别 ID 一致。
+path: ./datasets/guava
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: guava
+  1: black_spot
+  2: disease_spot
+  3: sunburn
+  4: blossom_end_rot

@@ -4,6 +4,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QMainWindow>
 #include <QMessageBox>
@@ -12,69 +14,155 @@
 #include <QTextEdit>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QDir>
+#include <QFile>
 #include <exception>
 #include <memory>
+#include <opencv2/imgcodecs.hpp>
 
 class MainWindow final : public QMainWindow {
 public:
     MainWindow() {
-        setWindowTitle(QStringLiteral("Guava Defect Inspector - C++ / Qt"));
+        setWindowTitle(QStringLiteral("番石榴表皮缺陷检测系统 - C++ / Qt"));
         resize(1180, 760);
         auto* central = new QWidget(this);
         auto* root = new QVBoxLayout(central);
         auto* toolbar = new QHBoxLayout();
         auto* openImage = new QPushButton(QStringLiteral("打开图片"));
         auto* openModel = new QPushButton(QStringLiteral("加载 ONNX 模型"));
+        auto* run = new QPushButton(QStringLiteral("开始检测"));
         provider_ = new QComboBox();
         provider_->addItem(QStringLiteral("CPU 推理"), QStringLiteral("cpu"));
-        provider_->addItem(QStringLiteral("NVIDIA GPU（需 CUDA 版运行时）"), QStringLiteral("cuda"));
-        toolbar->addWidget(openImage); toolbar->addWidget(openModel);
+        provider_->addItem(QStringLiteral("NVIDIA GPU（CUDA）"), QStringLiteral("cuda"));
+        toolbar->addWidget(openImage);
+        toolbar->addWidget(openModel);
+        toolbar->addWidget(run);
         toolbar->addWidget(new QLabel(QStringLiteral("运行设备：")));
-        toolbar->addWidget(provider_); toolbar->addStretch(1); root->addLayout(toolbar);
-        image_ = new QLabel(QStringLiteral("请打开图片。当前阶段用于验证 C++ 图像窗口与 ONNX 模型加载。"));
-        image_->setAlignment(Qt::AlignCenter); image_->setMinimumSize(600, 420);
+        toolbar->addWidget(provider_);
+        toolbar->addStretch(1);
+        root->addLayout(toolbar);
+
+        image_ = new QLabel(QStringLiteral("先加载 ONNX 模型，再打开图片并开始检测。"));
+        image_->setAlignment(Qt::AlignCenter);
+        image_->setMinimumSize(600, 420);
         image_->setStyleSheet("QLabel{background:#f4f6f8;border:1px solid #d6dce3;color:#657181;}");
         root->addWidget(image_, 1);
-        status_ = new QTextEdit(); status_->setReadOnly(true); status_->setMaximumHeight(170);
-        status_->setPlainText(QStringLiteral("迁移阶段 1：Qt 窗口与 ONNX Runtime 模型加载接口。\n"
-            "YOLOv8-Seg 掩膜解码、面积计算和品质分级尚未迁移；完整功能仍由旧版 Python 程序提供。"));
-        root->addWidget(status_); setCentralWidget(central);
+        status_ = new QTextEdit();
+        status_->setReadOnly(true);
+        status_->setMaximumHeight(190);
+        status_->setPlainText(QStringLiteral("当前阶段：单张 YOLOv8-Seg ONNX 推理。CPU 为基础运行方式，CUDA 需要 GPU 版 ONNX Runtime。"));
+        root->addWidget(status_);
+        setCentralWidget(central);
+
         connect(openImage, &QPushButton::clicked, this, [this] { chooseImage(); });
         connect(openModel, &QPushButton::clicked, this, [this] { chooseModel(); });
+        connect(run, &QPushButton::clicked, this, [this] { runInference(); });
     }
+
 private:
     void chooseImage() {
         const auto path = QFileDialog::getOpenFileName(this, QStringLiteral("选择检测图片"), QString(),
             QStringLiteral("图像文件 (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp)"));
         if (path.isEmpty()) return;
-        QPixmap pixmap(path);
-        if (pixmap.isNull()) { QMessageBox::warning(this, QStringLiteral("图片读取失败"), QStringLiteral("无法读取该图片文件。")); return; }
-        image_->setPixmap(pixmap.scaled(image_->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
-        status_->append(QStringLiteral("已载入图片：") + QFileInfo(path).fileName());
+        imagePath_ = path;
+        cv::Mat bgr = cv::imread(path.toLocal8Bit().constData(), cv::IMREAD_COLOR);
+        if (bgr.empty()) {
+            QMessageBox::warning(this, QStringLiteral("图片读取失败"), QStringLiteral("OpenCV 无法读取该图片。"));
+            return;
+        }
+        showMat(bgr);
+        status_->append(QStringLiteral("已载入：") + QFileInfo(path).fileName()
+                        + QStringLiteral("（%1 × %2）").arg(bgr.cols).arg(bgr.rows));
     }
+
     void chooseModel() {
         const auto path = QFileDialog::getOpenFileName(this, QStringLiteral("选择 ONNX 模型"), QString(),
             QStringLiteral("ONNX 模型 (*.onnx)"));
         if (path.isEmpty()) return;
         try {
-            const auto device = provider_->currentData().toString() == "cuda" ? OnnxSession::Provider::Cuda : OnnxSession::Provider::Cpu;
+            const auto device = provider_->currentData().toString() == "cuda"
+                ? OnnxSession::Provider::Cuda : OnnxSession::Provider::Cpu;
             if (!session_) session_ = std::make_unique<OnnxSession>();
             session_->load(path.toStdWString(), device);
+            modelPath_ = path;
+            loadClassNames(path);
             status_->append(QStringLiteral("\n模型：") + QFileInfo(path).fileName());
             for (const auto& line : session_->describe()) status_->append(QString::fromStdString(line));
+            status_->append(QStringLiteral("类别数：%1").arg(classNames_.size()));
         } catch (const std::exception& ex) {
             QMessageBox::critical(this, QStringLiteral("ONNX 模型加载失败"), QString::fromLocal8Bit(ex.what()));
             status_->append(QStringLiteral("加载失败：") + QString::fromLocal8Bit(ex.what()));
         }
     }
+
+    void loadClassNames(const QString& modelPath) {
+        classNames_.clear();
+        const QString sidecar = modelPath + QStringLiteral(".json");
+        QFile file(sidecar);
+        if (!file.open(QIODevice::ReadOnly)) {
+            status_->append(QStringLiteral("未找到模型类别配置文件：") + sidecar
+                            + QStringLiteral("。推理仍可运行，但结果将显示 class_ID。"));
+            return;
+        }
+        const auto doc = QJsonDocument::fromJson(file.readAll());
+        const auto names = doc.object().value(QStringLiteral("names")).toObject();
+        for (int i = 0; i < names.size(); ++i) {
+            const QString key = QString::number(i);
+            if (names.contains(key)) classNames_.push_back(names.value(key).toString().toStdString());
+        }
+    }
+
+    void runInference() {
+        if (!session_ || !session_->isLoaded()) {
+            QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("请先加载 ONNX 模型。"));
+            return;
+        }
+        if (imagePath_.isEmpty()) {
+            QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("请先打开一张图片。"));
+            return;
+        }
+        try {
+            cv::Mat bgr = cv::imread(imagePath_.toLocal8Bit().constData(), cv::IMREAD_COLOR);
+            const auto result = session_->predict(bgr, 0.25f, 0.45f, classNames_);
+            showMat(result.annotated);
+            status_->append(QStringLiteral("检测完成：%1 个实例").arg(result.detections.size()));
+            for (const auto& detection : result.detections) {
+                const QString name = detection.classId >= 0 && detection.classId < static_cast<int>(classNames_.size())
+                    ? QString::fromStdString(classNames_[static_cast<size_t>(detection.classId)])
+                    : QStringLiteral("class_%1").arg(detection.classId);
+                const int pixels = cv::countNonZero(detection.mask);
+                status_->append(QStringLiteral("%1  置信度 %2  掩膜像素 %3")
+                    .arg(name).arg(detection.confidence, 0, 'f', 3).arg(pixels));
+            }
+            if (result.detections.empty()) {
+                status_->append(QStringLiteral("未检出目标。当前阶段会保留空结果，不会将其误报为检测成功。"));
+            }
+        } catch (const std::exception& ex) {
+            QMessageBox::critical(this, QStringLiteral("检测失败"), QString::fromLocal8Bit(ex.what()));
+            status_->append(QStringLiteral("推理错误：") + QString::fromLocal8Bit(ex.what()));
+        }
+    }
+
+    void showMat(const cv::Mat& bgr) {
+        cv::Mat rgb;
+        cv::cvtColor(bgr, rgb, cv::COLOR_BGR2RGB);
+        QImage qimage(rgb.data, rgb.cols, rgb.rows, static_cast<int>(rgb.step), QImage::Format_RGB888);
+        image_->setPixmap(QPixmap::fromImage(qimage.copy()).scaled(
+            image_->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    }
+
     QLabel* image_ = nullptr;
     QTextEdit* status_ = nullptr;
     QComboBox* provider_ = nullptr;
+    QString imagePath_;
+    QString modelPath_;
+    std::vector<std::string> classNames_;
     std::unique_ptr<OnnxSession> session_;
 };
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
-    MainWindow window; window.show();
+    MainWindow window;
+    window.show();
     return app.exec();
 }

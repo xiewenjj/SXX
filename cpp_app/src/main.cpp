@@ -36,7 +36,7 @@ public:
         image_->setStyleSheet("QLabel{background:#f4f6f8;border:1px solid #d6dce3;color:#657181;}");
         root->addWidget(image_, 1);
         status_ = new QTextEdit(); status_->setReadOnly(true); status_->setMaximumHeight(170);
-        status_->setPlainText(QStringLiteral("迁移阶段 1：Qt 窗口与 ONNX Runtime 模型加载接口。\\n"
+        status_->setPlainText(QStringLiteral("迁移阶段 1：Qt 窗口与 ONNX Runtime 模型加载接口。\n"
             "YOLOv8-Seg 掩膜解码、面积计算和品质分级尚未迁移；完整功能仍由旧版 Python 程序提供。"));
         root->addWidget(status_); setCentralWidget(central);
         connect(openImage, &QPushButton::clicked, this, [this] { chooseImage(); });
@@ -60,7 +60,7 @@ private:
             const auto device = provider_->currentData().toString() == "cuda" ? OnnxSession::Provider::Cuda : OnnxSession::Provider::Cpu;
             if (!session_) session_ = std::make_unique<OnnxSession>();
             session_->load(path.toStdWString(), device);
-            status_->append(QStringLiteral("\\n模型：") + QFileInfo(path).fileName());
+            status_->append(QStringLiteral("\n模型：") + QFileInfo(path).fileName());
             for (const auto& line : session_->describe()) status_->append(QString::fromStdString(line));
         } catch (const std::exception& ex) {
             QMessageBox::critical(this, QStringLiteral("ONNX 模型加载失败"), QString::fromLocal8Bit(ex.what()));

@@ -41,7 +41,7 @@ endif()
 if(WIN32)
     add_custom_command(TARGET GuavaDefectInspectorCpp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${ONNXRUNTIME_ROOT}/lib/onnxruntime.dll"
+            "${ONNXRUNTIME_ROOT}/bin/onnxruntime.dll"
             "$<TARGET_FILE_DIR:GuavaDefectInspectorCpp>"
         VERBATIM
     )

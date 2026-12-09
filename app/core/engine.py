@@ -270,6 +270,7 @@ class GuavaSegmentationEngine:
         # Fruit outline in white, defect categories in distinct BGR colors.
         colors = {
             "black_spot": (30, 30, 230),
+            "scab": (0, 180, 255),
             "disease_spot": (210, 60, 180),
             "sunburn": (0, 165, 255),
             "blossom_end_rot": (0, 220, 220),

@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cpp-qt-onnx-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-cpp-windows:
     runs-on: windows-latest

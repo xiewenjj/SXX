@@ -66,3 +66,38 @@ def test_morphology_and_connected_components_remove_tiny_islands():
     assert cleaned[10, 10]
     assert not cleaned[1, 1]
     assert cleaned.sum() >= 225
+
+
+def test_zero_defect_prediction_is_not_automatically_graded_as_healthy():
+    class FruitOnlyBoxes:
+        cls = Tensor([0])
+        conf = Tensor([0.99])
+        xyxy = Tensor([[5, 5, 45, 45]])
+
+    class FruitOnlyMasks:
+        def __init__(self):
+            fruit = np.zeros((50, 50), dtype=np.uint8)
+            fruit[5:45, 5:45] = 1
+            self.data = Tensor([fruit])
+
+    class FruitOnlyPrediction:
+        masks = FruitOnlyMasks()
+        boxes = FruitOnlyBoxes()
+
+    class FruitOnlyModel:
+        names = {0: "guava"}
+
+        def predict(self, **kwargs):
+            return [FruitOnlyPrediction()]
+
+    engine = GuavaSegmentationEngine()
+    engine.model = FruitOnlyModel()
+    engine.class_names = FruitOnlyModel.names
+    image = np.zeros((50, 50, 3), dtype=np.uint8)
+    result = engine.predict(image, do_preprocess=False)
+
+    assert result.fruit_area == 1600
+    assert int(result.defect_mask.sum()) == 0
+    assert result.grade.grade == 0
+    assert result.grade.grade_name == "待人工复核"
+    assert any("不能据此判定" in warning for warning in result.warnings)

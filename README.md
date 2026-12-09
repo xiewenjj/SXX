@@ -141,7 +141,7 @@ python tools/train_model.py --data datasets/guava/data.yaml --weights yolov8n-se
 
 可以在“检测设置”中调整两级阈值和类别权重。以上数值只是软件默认的工程初始参数，须依据实际标注样本、人工分级结果和对比实验确定最终阈值；不应直接声称其为国家或行业分级标准。
 
-每批检测会在 `%LOCALAPPDATA%\GuavaDefectInspector\output` 下保存检测标注图、果体掩码、缺陷掩码；在软件中点击“导出检测报告”可以导出 CSV。
+每批检测会在软件目录 `data/output/检测结果_时间戳/` 下保存带类别、置信度、矩形框和分割轮廓的检测标注图，以及果体掩码、缺陷掩码；训练权重、训练日志、配置与 Ultralytics/PyTorch 缓存也放在软件目录 `data/` 下。数据集转换默认输出到 `data/datasets/guava/`，验证集和测试集比例默认 20% / 10%，训练集自动占剩余 70%。请将软件解压到具有写入权限的普通文件夹中，不建议放在 `C:\\Program Files`。在软件中点击“导出检测报告”可以导出 CSV。
 
 ## 七、模型评估
 

@@ -18,6 +18,7 @@ from app.core.config import grade_settings_from_config, load_config, save_config
 from app.core.engine import DetectionResult, GuavaSegmentationEngine
 from app.core.reporting import export_csv
 from app.ui.dialogs import SettingsDialog, TrainingDialog
+from app.ui.dataset_dialog import DatasetConversionDialog
 from app.ui.camera_dialog import CameraCaptureDialog
 from app.ui.workers import DetectionWorker, ValidationWorker
 from app.utils.paths import default_output_dir
@@ -127,11 +128,12 @@ class MainWindow(QMainWindow):
         self.btn_camera = QPushButton("相机采集")
         self.btn_run = QPushButton("开始检测")
         self.btn_run.setStyleSheet("background:#176dc2;color:white;border-color:#176dc2;font-weight:600;padding-left:20px;padding-right:20px;")
+        self.btn_dataset = QPushButton("生成训练数据集")
         self.btn_train = QPushButton("训练模型")
         self.btn_eval = QPushButton("模型评估")
         self.btn_settings = QPushButton("检测设置")
         self.btn_export = QPushButton("导出检测报告")
-        for button in (self.btn_model, self.btn_add, self.btn_folder, self.btn_camera, self.btn_run, self.btn_train, self.btn_eval, self.btn_settings, self.btn_export):
+        for button in (self.btn_model, self.btn_add, self.btn_folder, self.btn_camera, self.btn_run, self.btn_dataset, self.btn_train, self.btn_eval, self.btn_settings, self.btn_export):
             toolbar.addWidget(button)
         toolbar.addStretch(1)
         root.addLayout(toolbar)
@@ -218,6 +220,7 @@ class MainWindow(QMainWindow):
         self.btn_export.clicked.connect(self.export_report)
         self.btn_settings.clicked.connect(self.open_settings)
         self.btn_train.clicked.connect(self.open_training)
+        self.btn_dataset.clicked.connect(self.convert_dataset)
         self.btn_eval.clicked.connect(self.run_validation)
         self.table.itemSelectionChanged.connect(self.on_table_selection)
 
@@ -457,6 +460,10 @@ class MainWindow(QMainWindow):
                 self._set_status("检测参数与品质分级阈值已保存。")
             except Exception as exc:
                 QMessageBox.warning(self, "参数错误", str(exc))
+
+    def convert_dataset(self):
+        dialog = DatasetConversionDialog(self)
+        dialog.exec()
 
     def open_training(self):
         dialog = TrainingDialog(self.engine.device, self)

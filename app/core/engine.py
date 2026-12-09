@@ -18,7 +18,13 @@ CLASS_ALIASES = {
     "disease_spot": {"disease_spot", "disease spot", "lesion", "anthracnose", "病斑", "病害斑"},
     "scab": {"scab", "疮痂", "疮痂病"},
     "sunburn": {"sunburn", "sun burn", "日烧", "日灼"},
-    "blossom_end_rot": {"blossom_end_rot", "blossom end rot", "blossom-end rot", "花柱端腐病", "蒂腐"},
+    "blossom_end_rot": {
+        "blossom_end_rot", "blossom end rot", "blossom-end rot",
+        "styler_end_root", "styler end root", "styler-end-root",
+        "stylar_end_rot", "stylar end rot", "stylar-end-rot",
+        "stylar_end_root", "stylar end root",
+        "花柱端腐病", "蒂腐",
+    },
 }
 
 

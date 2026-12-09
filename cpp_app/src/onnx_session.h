@@ -13,6 +13,5 @@ public:
     std::vector<std::string> describe() const;
 private:
     Ort::Env env_;
-    Ort::SessionOptions options_;
     std::unique_ptr<Ort::Session> session_;
 };

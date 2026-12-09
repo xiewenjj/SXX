@@ -1,0 +1,87 @@
+stages:
+  - build
+
+default:
+  tags:
+    - saas-windows-medium-amd64
+  interruptible: true
+
+variables:
+  GIT_DEPTH: "1"
+  QT_VERSION: "6.8.3"
+  OPENCV_VERSION: "4.10.0"
+  ONNXRUNTIME_VERSION: "1.20.1"
+
+build_windows:
+  stage: build
+  timeout: 90m
+  script:
+    - |
+      $ErrorActionPreference = "Stop"
+      python -m pip install --upgrade pip aqtinstall
+      if ($LASTEXITCODE -ne 0) { throw "Failed to install aqtinstall" }
+
+      $qtRoot = "C:\Qt"
+      python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 -O $qtRoot
+      if ($LASTEXITCODE -ne 0) { throw "Qt installation failed" }
+      $qtDir = Join-Path $qtRoot "$env:QT_VERSION\msvc2022_64"
+      if (!(Test-Path $qtDir)) { throw "Qt directory not found: $qtDir" }
+
+      $opencvUrl = "https://github.com/opencv/opencv/releases/download/$env:OPENCV_VERSION/opencv-$env:OPENCV_VERSION-windows.exe"
+      Invoke-WebRequest -Uri $opencvUrl -OutFile opencv-installer.exe
+      if (!(Test-Path opencv-installer.exe)) { throw "OpenCV download failed" }
+      New-Item -ItemType Directory -Force -Path "C:\opencv" | Out-Null
+      & 7z x opencv-installer.exe "-oC:\opencv" -y
+      if ($LASTEXITCODE -ne 0) { throw "OpenCV extraction failed" }
+      $opencvConfig = Get-ChildItem "C:\opencv" -Recurse -Filter OpenCVConfig.cmake | Select-Object -First 1
+      if (!$opencvConfig) { throw "OpenCVConfig.cmake not found in downloaded package" }
+
+      $onnxUrl = "https://github.com/microsoft/onnxruntime/releases/download/v$env:ONNXRUNTIME_VERSION/onnxruntime-win-x64-$env:ONNXRUNTIME_VERSION.zip"
+      Invoke-WebRequest -Uri $onnxUrl -OutFile onnxruntime.zip
+      Expand-Archive onnxruntime.zip -DestinationPath onnxruntime-sdk
+      $onnxRoot = Get-ChildItem onnxruntime-sdk -Directory | Select-Object -First 1
+      if (!$onnxRoot) { throw "ONNX Runtime SDK extraction failed" }
+
+      $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+      $vsInstall = & $vswhere -latest -products * -property installationPath
+      if (!$vsInstall) { throw "Visual Studio Build Tools not found on GitLab Windows runner" }
+      $vsDevCmd = Join-Path $vsInstall "Common7\Tools\VsDevCmd.bat"
+      if (!(Test-Path $vsDevCmd)) { throw "VsDevCmd.bat not found" }
+
+      $env:PATH = "$qtDir\bin;$env:PATH"
+      $env:CMAKE_PREFIX_PATH = $qtDir
+      $env:OpenCV_DIR = Split-Path $opencvConfig.FullName
+      $cmd = @"
+      call "$vsDevCmd" -arch=x64 -host_arch=x64
+      if errorlevel 1 exit /b 1
+      cmake -S cpp_app -B build\cpp -A x64 -DONNXRUNTIME_ROOT="$($onnxRoot.FullName)" -DOpenCV_DIR="$env:OpenCV_DIR" -DCMAKE_PREFIX_PATH="$qtDir"
+      if errorlevel 1 exit /b 1
+      cmake --build build\cpp --config Release
+      if errorlevel 1 exit /b 1
+      "@
+      Set-Content -Path build_windows.cmd -Value $cmd -Encoding ASCII
+      cmd.exe /c build_windows.cmd
+      if ($LASTEXITCODE -ne 0) { throw "CMake configure/build failed" }
+
+      $exe = "build\cpp\Release\GuavaDefectInspectorCpp.exe"
+      if (!(Test-Path $exe)) { throw "Executable was not generated: $exe" }
+      New-Item -ItemType Directory -Force -Path "dist\GuavaDefectInspector" | Out-Null
+      Copy-Item $exe "dist\GuavaDefectInspector\"
+      Copy-Item "$($onnxRoot.FullName)\lib\onnxruntime.dll" "dist\GuavaDefectInspector\"
+
+      $opencvBin = Join-Path (Split-Path (Split-Path $opencvConfig.FullName -Parent) -Parent) "bin"
+      $opencvDll = Get-ChildItem $opencvBin -Filter "opencv_world*.dll" | Select-Object -First 1
+      if (!$opencvDll) { $opencvDll = Get-ChildItem "C:\opencv" -Recurse -Filter "opencv_world*.dll" | Select-Object -First 1 }
+      if (!$opencvDll) { throw "OpenCV runtime DLL not found" }
+      Copy-Item $opencvDll.FullName "dist\GuavaDefectInspector\"
+
+      & "$qtDir\bin\windeployqt.exe" --release --compiler-runtime "dist\GuavaDefectInspector\GuavaDefectInspectorCpp.exe"
+      if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
+
+      "Build and runtime packaging completed."
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - dist/GuavaDefectInspector/
+      - build/cpp/CMakeCache.txt

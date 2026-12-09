@@ -61,7 +61,7 @@ class DatasetConversionDialog(QDialog):
             QMessageBox.information(self,"提示","请选择数据集输出目录。"); return
         if self.val.value()+self.test.value()>=1:
             QMessageBox.warning(self,"比例错误","验证集与测试集比例之和必须小于 100%。"); return
-        self.start.setEnabled(False); self.close_btn.setEnabled(False)
+        self.start.setEnabled(False); self.close_btn.setEnabled(True)
         self.log.appendPlainText("开始扫描 JSON、匹配图像并生成 YOLOv8-Seg 标签，请稍候……")
         self.worker=ConvertWorker(self.sources,target,self.val.value(),self.test.value())
         self.worker.completed.connect(self.on_conversion_completed); self.worker.failed.connect(self.error); self.worker.start()
@@ -70,7 +70,8 @@ class DatasetConversionDialog(QDialog):
         self.log.appendPlainText("转换完成：")
         for key,value in report.items(): self.log.appendPlainText(f"{key}: {value}")
         self.log.appendPlainText(f"训练配置文件：{Path(self.output.text())/'data.yaml'}")
-        QMessageBox.information(self,"转换完成",f"已生成 {report['images']} 张图像的数据集。\n可在“训练模型”中选择 data.yaml。")
+        if self.isVisible():
+            QMessageBox.information(self,"数据集转换完成",f"已生成 {report['images']} 张图像的数据集。\n可在“训练模型”中选择 data.yaml。")
     def error(self,message):
         self.start.setEnabled(True); self.close_btn.setEnabled(True)
         self.log.appendPlainText("转换失败："+message)

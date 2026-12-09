@@ -14,7 +14,8 @@ from .preprocess import preprocess_image
 CLASS_ALIASES = {
     "guava": {"guava", "fruit", "番石榴", "果实", "水果"},
     "black_spot": {"black_spot", "black spot", "blackspot", "黑斑"},
-    "disease_spot": {"disease_spot", "disease spot", "lesion", "病斑", "病害斑"},
+    "disease_spot": {"disease_spot", "disease spot", "lesion", "anthracnose", "病斑", "病害斑"},
+    "scab": {"scab", "疮痂", "疮痂病"},
     "sunburn": {"sunburn", "sun burn", "日烧", "日灼"},
     "blossom_end_rot": {"blossom_end_rot", "blossom end rot", "blossom-end rot", "花柱端腐病", "蒂腐"},
 }

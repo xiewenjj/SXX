@@ -143,13 +143,32 @@ private:
                 const QString name = detection.classId >= 0 && detection.classId < static_cast<int>(classNames_.size())
                     ? QString::fromStdString(classNames_[static_cast<size_t>(detection.classId)])
                     : QStringLiteral("class_%1").arg(detection.classId);
-                const int pixels = cv::countNonZero(detection.mask);
                 status_->append(QStringLiteral("%1  置信度 %2  掩膜像素 %3")
-                    .arg(name).arg(detection.confidence, 0, 'f', 3).arg(pixels));
+                    .arg(name).arg(detection.confidence, 0, 'f', 3)
+                    .arg(cv::countNonZero(detection.mask)));
             }
-            if (result.detections.empty()) {
-                status_->append(QStringLiteral("未检出目标。当前阶段会保留空结果，不会将其误报为检测成功。"));
+            if (result.fruitArea > 0) {
+                status_->append(QStringLiteral("果体面积：%1 px").arg(result.fruitArea));
+                status_->append(QStringLiteral("缺陷面积：%1 px").arg(cv::countNonZero(result.defectMask)));
+                status_->append(QStringLiteral("缺陷占比：%1%  加权占比：%2%")
+                    .arg(result.rawDefectPercent, 0, 'f', 3)
+                    .arg(result.weightedDefectPercent, 0, 'f', 3));
+                status_->append(QStringLiteral("品质等级：") + QString::fromStdString(result.gradeName));
+                const std::map<std::string, QString> display = {
+                    {"black_spot", QStringLiteral("黑斑")},
+                    {"disease_spot", QStringLiteral("病斑/炭疽")},
+                    {"scab", QStringLiteral("疮痂病")},
+                    {"sunburn", QStringLiteral("日烧")},
+                    {"blossom_end_rot", QStringLiteral("花柱端腐病")}
+                };
+                for (const auto& item : result.defectAreaByClass) {
+                    status_->append(display.at(item.first) + QStringLiteral("：%1 px").arg(item.second));
+                }
             }
+            for (const auto& warning : result.warnings)
+                status_->append(QStringLiteral("注意：") + QString::fromStdString(warning));
+            if (result.detections.empty())
+                status_->append(QStringLiteral("未检出模型目标；如果仍能看到果体面积，说明使用了传统视觉兜底，请人工复核。"));
         } catch (const std::exception& ex) {
             QMessageBox::critical(this, QStringLiteral("检测失败"), QString::fromLocal8Bit(ex.what()));
             status_->append(QStringLiteral("推理错误：") + QString::fromLocal8Bit(ex.what()));

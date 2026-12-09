@@ -109,12 +109,23 @@ class TrainingWorker(QThread):
         if stderr_guard is not None:
             sys.stderr = stderr_guard
         try:
-            from app.utils.paths import default_output_dir
-            self.log.emit("正在检查训练字体，避免从网络下载 Arial.ttf……")
+            from app.utils.paths import bundle_dir, default_output_dir
+            self.log.emit("步骤 1/4：检查本地训练字体……")
             font_ready = _prepare_ultralytics_font(self.log)
+            self.log.emit("步骤 2/4：加载 Ultralytics 训练组件（首次启动可能需要几十秒）……")
             from ultralytics import YOLO
-            self.log.emit("正在初始化 YOLOv8-Seg 训练模型……")
-            model = YOLO(self.base_weights)
+            weights = Path(self.base_weights).expanduser()
+            if not weights.is_absolute() and not weights.is_file():
+                bundled_weights = bundle_dir() / weights.name
+                if bundled_weights.is_file():
+                    weights = bundled_weights
+            if not weights.is_file() and not weights.is_absolute():
+                self.log.emit(f"本地未找到权重 {weights.name}，将尝试联网下载……")
+            elif weights.is_file():
+                self.log.emit(f"已找到本地预训练权重：{weights}（{weights.stat().st_size / 1024 / 1024:.1f} MB）")
+            self.log.emit("步骤 3/4：初始化 YOLOv8-Seg 模型，请稍候……")
+            model = YOLO(str(weights), task="segment")
+            self.log.emit("步骤 4/4：模型初始化完成，正在准备数据集并启动训练……")
             def on_epoch_end(trainer):
                 epoch = int(getattr(trainer, "epoch", 0)) + 1
                 total = int(getattr(trainer, "epochs", self.epochs))

@@ -49,6 +49,54 @@ inline float sigmoid(float value)
     return z / (1.0f + z);
 }
 
+cv::Mat preprocessBgr(const cv::Mat& input, bool useColorCorrection, bool suppressHighlights)
+{
+    cv::Mat out = input.clone();
+    if (suppressHighlights) {
+        cv::Mat hsv, highlight, inpainted;
+        cv::cvtColor(out, hsv, cv::COLOR_BGR2HSV);
+        cv::inRange(hsv, cv::Scalar(0, 0, 242), cv::Scalar(180, 65, 255), highlight);
+        if (cv::countNonZero(highlight) > 0) {
+            cv::inpaint(out, highlight, inpainted, 3, cv::INPAINT_TELEA);
+            out = inpainted;
+        }
+    }
+    if (useColorCorrection) {
+        const cv::Scalar means = cv::mean(out);
+        const double target = (means[0] + means[1] + means[2]) / 3.0;
+        double gains[3];
+        for (int c = 0; c < 3; ++c)
+            gains[c] = std::clamp(target / std::max(means[c], 1.0), 0.85, 1.15);
+        for (int y = 0; y < out.rows; ++y) {
+            auto* row = out.ptr<cv::Vec3b>(y);
+            for (int x = 0; x < out.cols; ++x) {
+                for (int c = 0; c < 3; ++c)
+                    row[x][c] = cv::saturate_cast<unsigned char>(row[x][c] * gains[c]);
+            }
+        }
+    }
+    cv::bilateralFilter(out, out, 7, 45, 45);
+
+    cv::Mat lab;
+    cv::cvtColor(out, lab, cv::COLOR_BGR2Lab);
+    std::vector<cv::Mat> labChannels;
+    cv::split(lab, labChannels);
+    auto claheL = cv::createCLAHE(2.0, cv::Size(8, 8));
+    claheL->apply(labChannels[0], labChannels[0]);
+    cv::merge(labChannels, lab);
+    cv::cvtColor(lab, out, cv::COLOR_Lab2BGR);
+
+    cv::Mat hsv;
+    cv::cvtColor(out, hsv, cv::COLOR_BGR2HSV);
+    std::vector<cv::Mat> hsvChannels;
+    cv::split(hsv, hsvChannels);
+    auto claheS = cv::createCLAHE(1.3, cv::Size(8, 8));
+    claheS->apply(hsvChannels[1], hsvChannels[1]);
+    cv::merge(hsvChannels, hsv);
+    cv::cvtColor(hsv, out, cv::COLOR_HSV2BGR);
+    return out;
+}
+
 std::string canonicalClass(std::string name)
 {
     std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
@@ -219,15 +267,17 @@ std::vector<std::string> OnnxSession::describe() const
 }
 
 SegmentationResult OnnxSession::predict(const cv::Mat& bgr, float confidence,
-                                         float nmsIou, const std::vector<std::string>& classNames)
+                                         float nmsIou, const std::vector<std::string>& classNames,
+                                         bool doPreprocess, bool useColorCorrection, bool suppressHighlights)
 {
     if (!session_) throw std::runtime_error("请先加载 ONNX 模型。");
     if (bgr.empty() || bgr.type() != CV_8UC3) {
         throw std::runtime_error("输入图片为空或不是 8 位 BGR 三通道图像。");
     }
 
+    cv::Mat modelImage = doPreprocess ? preprocessBgr(bgr, useColorCorrection, suppressHighlights) : bgr;
     cv::Mat letterboxed;
-    const LetterboxInfo lb = makeLetterbox(bgr, letterboxed, inputWidth_, inputHeight_);
+    const LetterboxInfo lb = makeLetterbox(modelImage, letterboxed, inputWidth_, inputHeight_);
     const int plane = inputWidth_ * inputHeight_;
     std::vector<float> inputTensor(3 * plane);
     for (int y = 0; y < inputHeight_; ++y) {
@@ -425,7 +475,7 @@ SegmentationResult OnnxSession::predict(const cv::Mat& bgr, float confidence,
         }
     }
     if (!hasFruit) {
-        result.fruitMask = fallbackFruitMask(bgr);
+        result.fruitMask = fallbackFruitMask(modelImage);
         result.warnings.emplace_back("模型未检出 guava/番石榴 类，已尝试 GrabCut 轮廓兜底；请人工复核。");
     }
     result.fruitArea = cv::countNonZero(result.fruitMask);

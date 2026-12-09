@@ -62,3 +62,39 @@ def test_convert_voc_polygon_to_yolo_seg(tmp_path):
     label = (output / "labels" / "train" / "a.txt").read_text(encoding="utf-8")
     assert label.startswith("3 ")
     assert len(label.split()) == 9
+
+
+def test_labelme_conversion_preserves_polygons_and_class_mapping(tmp_path):
+    import json
+    import cv2
+    import numpy as np
+    from tools.convert_labelme import convert_labelme, CLASS_NAMES, canonical
+
+    source = tmp_path / "raw" / "Scab"
+    source.mkdir(parents=True)
+    image = np.zeros((100, 200, 3), dtype=np.uint8)
+    cv2.imwrite(str(source / "sample.jpg"), image)
+    payload = {
+        "imagePath": "..\\\\old\\\\missing.jpg",
+        "imageWidth": 200, "imageHeight": 100,
+        "shapes": [
+            {"label": "fruit", "shape_type": "polygon", "points": [[10,10],[190,10],[190,90],[10,90]]},
+            {"label": "Healthy", "shape_type": "polygon", "points": [[20,20],[30,20],[30,30]]},
+            {"label": "anthracnose", "shape_type": "polygon", "points": [[40,40],[60,40],[60,60]]},
+            {"label": "Scab", "shape_type": "polygon", "points": [[70,40],[90,40],[90,60]]},
+            {"label": "sunburn", "shape_type": "polygon", "points": [[100,40],[120,40],[120,60]]},
+            {"label": "Styler end root", "shape_type": "polygon", "points": [[130,40],[150,40],[150,60]]}
+        ]
+    }
+    (source / "sample.json").write_text(json.dumps(payload), encoding="utf-8")
+    out = tmp_path / "yolo"
+    report = convert_labelme([source], out, val_ratio=0, test_ratio=0)
+    assert report["images"] == 1
+    assert CLASS_NAMES == ["guava", "disease_spot", "scab", "sunburn", "blossom_end_rot"]
+    assert canonical("Healthy") == "guava"
+    assert canonical("Scab") == "scab"
+    label_file = next((out / "labels" / "train").glob("*.txt"))
+    lines = label_file.read_text().splitlines()
+    assert [int(line.split()[0]) for line in lines] == [0, 0, 1, 2, 3, 4]
+    assert (out / "data.yaml").exists()
+    assert (out / "conversion_report.json").exists()

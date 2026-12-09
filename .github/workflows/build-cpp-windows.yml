@@ -41,9 +41,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          if (-not $env:VCPKG_INSTALLATION_ROOT) { throw "VCPKG_INSTALLATION_ROOT is not available on this runner." }
-          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install "opencv4[core,dnn]:x64-windows"
+          $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT
+          if (-not $vcpkgRoot) { $vcpkgRoot = $env:VCPKG_ROOT }
+          if (-not $vcpkgRoot) { throw "VCPKG root is not available on this runner." }
+          & "$vcpkgRoot/vcpkg.exe" install "opencv4[core,dnn]:x64-windows"
           if ($LASTEXITCODE -ne 0) { throw "vcpkg OpenCV installation failed." }
+          "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Download ONNX Runtime CPU SDK
         shell: pwsh
@@ -57,7 +60,7 @@ jobs:
 
       - name: Configure CMake
         shell: pwsh
-        run: cmake -S cpp_app -B build/cpp -A x64 -DONNXRUNTIME_ROOT="$env:ONNXRUNTIME_ROOT" -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+        run: cmake -S cpp_app -B build/cpp -A x64 -DONNXRUNTIME_ROOT="$env:ONNXRUNTIME_ROOT" -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 
       - name: Build C++ application
         run: cmake --build build/cpp --config Release

@@ -52,8 +52,11 @@ jobs:
             --hidden-import app.ui.dataset_dialog `
             --hidden-import app.ui.camera_dialog `
             --hidden-import app.ui.workers `
+            --collect-submodules app.ui `
             launcher.py
           if (!(Test-Path "dist/GuavaDefectInspector/GuavaDefectInspector.exe")) { throw "Executable was not generated" }
+          $archive = & pyi-archive_viewer dist/GuavaDefectInspector/GuavaDefectInspector.exe -l
+          if ($LASTEXITCODE -ne 0 -or ($archive -notmatch "app.ui.dialogs")) { throw "Frozen executable is missing app.ui.dialogs" }
           Compress-Archive -Path "dist/GuavaDefectInspector/*" -DestinationPath "GuavaDefectInspector-Windows-x64.zip" -Force
 
       - name: Upload Windows build artifact

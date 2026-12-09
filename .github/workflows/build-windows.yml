@@ -40,6 +40,7 @@ jobs:
       - name: Build Windows executable folder
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           python -m PyInstaller --noconfirm --clean --windowed --onedir `
             --name GuavaDefectInspector `
             --add-data "configs;configs" `

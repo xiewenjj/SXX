@@ -462,8 +462,14 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "参数错误", str(exc))
 
     def convert_dataset(self):
-        dialog = DatasetConversionDialog(self)
-        dialog.exec()
+        dialog = getattr(self, "_dataset_dialog", None)
+        if dialog is None:
+            dialog = DatasetConversionDialog(self)
+            dialog.setAttribute(Qt.WA_DeleteOnClose, False)
+            self._dataset_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def open_training(self):
         dialog = TrainingDialog(self.engine.device, self)

@@ -3,6 +3,7 @@
 #include <QComboBox>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFile>
 #include <QImage>
 #include <QHBoxLayout>
 #include <QJsonDocument>
@@ -19,8 +20,18 @@
 #include <QFile>
 #include <exception>
 #include <memory>
+#include <vector>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
+
+static cv::Mat readImageUnicode(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    const QByteArray bytes = file.readAll();
+    std::vector<uchar> buffer(bytes.begin(), bytes.end());
+    return cv::imdecode(buffer, cv::IMREAD_COLOR);
+}
 
 class MainWindow final : public QMainWindow {
 public:
@@ -67,7 +78,7 @@ private:
             QStringLiteral("图像文件 (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp)"));
         if (path.isEmpty()) return;
         imagePath_ = path;
-        cv::Mat bgr = cv::imread(path.toLocal8Bit().constData(), cv::IMREAD_COLOR);
+        cv::Mat bgr = readImageUnicode(path);
         if (bgr.empty()) {
             QMessageBox::warning(this, QStringLiteral("图片读取失败"), QStringLiteral("OpenCV 无法读取该图片。"));
             return;
@@ -124,7 +135,7 @@ private:
             return;
         }
         try {
-            cv::Mat bgr = cv::imread(imagePath_.toLocal8Bit().constData(), cv::IMREAD_COLOR);
+            cv::Mat bgr = readImageUnicode(imagePath_);
             const auto result = session_->predict(bgr, 0.25f, 0.45f, classNames_);
             showMat(result.annotated);
             status_->append(QStringLiteral("检测完成：%1 个实例").arg(result.detections.size()));

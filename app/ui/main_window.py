@@ -188,7 +188,7 @@ class MainWindow(QMainWindow):
 
         defect_group = QGroupBox("各类型缺陷量化")
         defect_layout = QVBoxLayout(defect_group)
-        self.defect_table = QTableWidget(4, 4)
+        self.defect_table = QTableWidget(5, 4)
         self.defect_table.setHorizontalHeaderLabels(["缺陷类型", "面积(px)", "占果皮(%)", "置信度"])
         self.defect_table.setVerticalHeaderLabels(["", "", "", ""])
         self.defect_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -342,7 +342,7 @@ class MainWindow(QMainWindow):
             self._write_image(output / f"{index:03d}_{stem}_果体掩码.png", result.fruit_mask.astype(np.uint8) * 255)
             self._write_image(output / f"{index:03d}_{stem}_缺陷掩码.png", result.defect_mask.astype(np.uint8) * 255)
             class_files = {
-                "black_spot": "黑斑", "disease_spot": "病斑",
+                "black_spot": "黑斑", "disease_spot": "病斑", "scab": "疮痂病",
                 "sunburn": "日烧", "blossom_end_rot": "花柱端腐病",
             }
             for class_name, class_mask in result.defect_masks.items():
@@ -415,7 +415,7 @@ class MainWindow(QMainWindow):
         self.weighted_label.setText(f"加权缺陷占比：{result.grade.weighted_defect_percent:.3f}%")
         self.fruit_area_label.setText(f"果皮区域面积：{result.fruit_area:,} px")
         self.defect_area_label.setText(f"缺陷区域面积：{int(result.defect_mask.sum()):,} px")
-        names = [("黑斑", "black_spot"), ("病斑", "disease_spot"), ("日烧", "sunburn"), ("花柱端腐病", "blossom_end_rot")]
+        names = [("黑斑", "black_spot"), ("病斑", "disease_spot"), ("疮痂病", "scab"), ("日烧", "sunburn"), ("花柱端腐病", "blossom_end_rot")]
         for row, (label, key) in enumerate(names):
             self.defect_table.setItem(row, 0, QTableWidgetItem(label))
             self.defect_table.setItem(row, 1, QTableWidgetItem(f"{result.defect_area_by_class.get(key, 0):,}"))
@@ -521,7 +521,7 @@ class MainWindow(QMainWindow):
         per_class = pixel.get("per_class", {})
         if per_class:
             lines.append("\n[各类别 IoU / Dice]")
-            class_label = {"guava": "番石榴", "black_spot": "黑斑", "disease_spot": "病斑", "sunburn": "日烧", "blossom_end_rot": "花柱端腐病"}
+            class_label = {"guava": "番石榴", "black_spot": "黑斑", "disease_spot": "病斑", "scab": "疮痂病", "sunburn": "日烧", "blossom_end_rot": "花柱端腐病"}
             for name, values in per_class.items():
                 lines.append(f"{class_label.get(name, name)}：IoU {float(values.get('IoU', 0)):.4f} / Dice {float(values.get('Dice', 0)):.4f}")
         output = default_output_dir() / f"模型评估_{datetime.now():%Y%m%d_%H%M%S}.json"

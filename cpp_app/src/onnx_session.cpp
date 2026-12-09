@@ -5,24 +5,23 @@
 #include <cuda_provider_factory.h>
 #endif
 
-OnnxSession::OnnxSession() : env_(ORT_LOGGING_LEVEL_WARNING, "GuavaDefectInspector"), options_()
-{
-    options_.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    options_.SetIntraOpNumThreads(0);
-    options_.SetInterOpNumThreads(1);
-}
+OnnxSession::OnnxSession() : env_(ORT_LOGGING_LEVEL_WARNING, "GuavaDefectInspector") {}
 
 void OnnxSession::load(const std::wstring& modelPath, Provider provider)
 {
     session_.reset();
+    Ort::SessionOptions options;
+    options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+    options.SetIntraOpNumThreads(0);
+    options.SetInterOpNumThreads(1);
     if (provider == Provider::Cuda) {
 #ifdef GUAVA_ENABLE_CUDA
-        OrtSessionOptionsAppendExecutionProvider_CUDA(options_, 0);
+        OrtSessionOptionsAppendExecutionProvider_CUDA(options, 0);
 #else
         throw std::runtime_error("This build has no CUDA Execution Provider. Rebuild with GUAVA_ENABLE_CUDA=ON and the ONNX Runtime GPU SDK.");
 #endif
     }
-    session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options_);
+    session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options);
 }
 
 bool OnnxSession::isLoaded() const noexcept { return static_cast<bool>(session_); }

@@ -15,7 +15,7 @@
 
 ## Windows 构建环境
 
-需要 Visual Studio 2022（C++ Desktop workload）、CMake 3.24+、Qt 6.5+（MSVC 64-bit）、OpenCV 4.8+（MSVC 64-bit）和 ONNX Runtime C++ SDK（CPU 或 GPU 发行包）。
+需要 Visual Studio 2022（C++ Desktop workload）、CMake 3.24+、Qt 6.5+（MSVC 64-bit）、ONNX Runtime C++ SDK（CPU 或 GPU 发行包）（CPU 或 GPU 发行包）。
 
 设置环境变量或 CMake 参数 ONNXRUNTIME_ROOT，指向解压后的 ONNX Runtime SDK 根目录（其下应有 include/、lib/）。
 

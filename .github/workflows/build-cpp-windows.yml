@@ -18,7 +18,7 @@ permissions:
 jobs:
   build-cpp-windows:
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,6 +37,14 @@ jobs:
           arch: win64_msvc2022_64
           cache: true
 
+      - name: Install OpenCV through vcpkg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:VCPKG_INSTALLATION_ROOT) { throw "VCPKG_INSTALLATION_ROOT is not available on this runner." }
+          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install "opencv4[core,dnn]:x64-windows"
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg OpenCV installation failed." }
+
       - name: Download ONNX Runtime CPU SDK
         shell: pwsh
         run: |
@@ -49,7 +57,7 @@ jobs:
 
       - name: Configure CMake
         shell: pwsh
-        run: cmake -S cpp_app -B build/cpp -A x64 -DONNXRUNTIME_ROOT="$env:ONNXRUNTIME_ROOT" -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+        run: cmake -S cpp_app -B build/cpp -A x64 -DONNXRUNTIME_ROOT="$env:ONNXRUNTIME_ROOT" -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
 
       - name: Build C++ application
         run: cmake --build build/cpp --config Release

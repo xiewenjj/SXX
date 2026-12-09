@@ -64,8 +64,8 @@ class DatasetConversionDialog(QDialog):
         self.start.setEnabled(False); self.close_btn.setEnabled(False)
         self.log.appendPlainText("开始扫描 JSON、匹配图像并生成 YOLOv8-Seg 标签，请稍候……")
         self.worker=ConvertWorker(self.sources,target,self.val.value(),self.test.value())
-        self.worker.completed.connect(self.done); self.worker.failed.connect(self.error); self.worker.start()
-    def done(self,report):
+        self.worker.completed.connect(self.on_conversion_completed); self.worker.failed.connect(self.error); self.worker.start()
+    def on_conversion_completed(self,report):
         self.start.setEnabled(True); self.close_btn.setEnabled(True)
         self.log.appendPlainText("转换完成：")
         for key,value in report.items(): self.log.appendPlainText(f"{key}: {value}")
@@ -76,10 +76,14 @@ class DatasetConversionDialog(QDialog):
         self.log.appendPlainText("转换失败："+message)
         QMessageBox.critical(self,"转换失败",message)
     def reject(self):
+        # Closing the window only hides it; conversion continues safely in its worker.
         if self.worker is not None and self.worker.isRunning():
-            QMessageBox.information(self,"任务正在运行","数据集转换尚未完成，请等待结束。"); return
+            self.hide()
+            return
         super().reject()
     def closeEvent(self,event):
         if self.worker is not None and self.worker.isRunning():
-            QMessageBox.information(self,"任务正在运行","数据集转换尚未完成，请等待结束。"); event.ignore(); return
+            event.accept()
+            self.hide()
+            return
         super().closeEvent(event)

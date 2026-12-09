@@ -17,6 +17,9 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QDir>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QSettings>
 #include <QFile>
 #include <exception>
 #include <memory>
@@ -44,16 +47,42 @@ public:
         auto* openImage = new QPushButton(QStringLiteral("打开图片"));
         auto* openModel = new QPushButton(QStringLiteral("加载 ONNX 模型"));
         auto* run = new QPushButton(QStringLiteral("开始检测"));
+        confidence_ = new QDoubleSpinBox();
+        confidence_->setRange(0.01, 0.99);
+        confidence_->setSingleStep(0.05);
+        confidence_->setDecimals(2);
+        confidence_->setPrefix(QStringLiteral("置信度 "));
+        iou_ = new QDoubleSpinBox();
+        iou_->setRange(0.10, 0.90);
+        iou_->setSingleStep(0.05);
+        iou_->setDecimals(2);
+        iou_->setPrefix(QStringLiteral("NMS "));
+        preprocess_ = new QCheckBox(QStringLiteral("图像增强"));
+        preprocess_->setChecked(true);
+        colorCorrection_ = new QCheckBox(QStringLiteral("颜色校正"));
+        colorCorrection_->setChecked(true);
+        suppressHighlights_ = new QCheckBox(QStringLiteral("抑制高光"));
         provider_ = new QComboBox();
         provider_->addItem(QStringLiteral("CPU 推理"), QStringLiteral("cpu"));
         provider_->addItem(QStringLiteral("NVIDIA GPU（CUDA）"), QStringLiteral("cuda"));
         toolbar->addWidget(openImage);
         toolbar->addWidget(openModel);
         toolbar->addWidget(run);
+        toolbar->addWidget(confidence_);
+        toolbar->addWidget(iou_);
+        toolbar->addWidget(preprocess_);
+        toolbar->addWidget(colorCorrection_);
+        toolbar->addWidget(suppressHighlights_);
         toolbar->addWidget(new QLabel(QStringLiteral("运行设备：")));
         toolbar->addWidget(provider_);
         toolbar->addStretch(1);
         root->addLayout(toolbar);
+        QSettings saved(QStringLiteral("SXX"), QStringLiteral("GuavaDefectInspector"));
+        confidence_->setValue(saved.value(QStringLiteral("confidence"), 0.25).toDouble());
+        iou_->setValue(saved.value(QStringLiteral("nms_iou"), 0.45).toDouble());
+        preprocess_->setChecked(saved.value(QStringLiteral("preprocess"), true).toBool());
+        colorCorrection_->setChecked(saved.value(QStringLiteral("color_correction"), true).toBool());
+        suppressHighlights_->setChecked(saved.value(QStringLiteral("suppress_highlights"), false).toBool());
 
         image_ = new QLabel(QStringLiteral("先加载 ONNX 模型，再打开图片并开始检测。"));
         image_->setAlignment(Qt::AlignCenter);
@@ -136,7 +165,15 @@ private:
         }
         try {
             cv::Mat bgr = readImageUnicode(imagePath_);
-            const auto result = session_->predict(bgr, 0.25f, 0.45f, classNames_);
+            QSettings saved(QStringLiteral("SXX"), QStringLiteral("GuavaDefectInspector"));
+            saved.setValue(QStringLiteral("confidence"), confidence_->value());
+            saved.setValue(QStringLiteral("nms_iou"), iou_->value());
+            saved.setValue(QStringLiteral("preprocess"), preprocess_->isChecked());
+            saved.setValue(QStringLiteral("color_correction"), colorCorrection_->isChecked());
+            saved.setValue(QStringLiteral("suppress_highlights"), suppressHighlights_->isChecked());
+            const auto result = session_->predict(bgr, static_cast<float>(confidence_->value()),
+                static_cast<float>(iou_->value()), classNames_, preprocess_->isChecked(),
+                colorCorrection_->isChecked(), suppressHighlights_->isChecked());
             showMat(result.annotated);
             status_->append(QStringLiteral("检测完成：%1 个实例").arg(result.detections.size()));
             for (const auto& detection : result.detections) {
@@ -186,6 +223,11 @@ private:
     QLabel* image_ = nullptr;
     QTextEdit* status_ = nullptr;
     QComboBox* provider_ = nullptr;
+    QDoubleSpinBox* confidence_ = nullptr;
+    QDoubleSpinBox* iou_ = nullptr;
+    QCheckBox* preprocess_ = nullptr;
+    QCheckBox* colorCorrection_ = nullptr;
+    QCheckBox* suppressHighlights_ = nullptr;
     QString imagePath_;
     QString modelPath_;
     std::vector<std::string> classNames_;

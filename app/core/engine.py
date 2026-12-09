@@ -265,7 +265,19 @@ class GuavaSegmentationEngine:
             defect_mask |= mask
             area_by_class[class_name] = int(mask.sum())
 
-        grade = calculate_grade(area_by_class, fruit_area, self.settings)
+        if int(defect_mask.sum()) == 0:
+            # A zero prediction is not evidence that the fruit is healthy.
+            # Fail closed: do not assign Grade 1 when no defect pixels were found.
+            grade = GradeResult(
+                grade=0,
+                grade_name="待人工复核",
+                raw_defect_percent=0.0,
+                weighted_defect_percent=0.0,
+                conclusion="模型未检出缺陷区域，不能据此判定为完好果；请检查可见异常并人工复核。",
+            )
+            warnings.append("未检出任何缺陷掩膜：本图不自动判为一级完好果。请核对模型类别、置信度、标注和分割结果。")
+        else:
+            grade = calculate_grade(area_by_class, fruit_area, self.settings)
         annotated = original.copy()
         # Fruit outline in white, defect categories in distinct BGR colors.
         colors = {

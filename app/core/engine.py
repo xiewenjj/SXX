@@ -284,9 +284,40 @@ class GuavaSegmentationEngine:
                 contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 cv2.drawContours(annotated, contours, -1, colors[class_name], 2)
         annotated = cv2.addWeighted(overlay, 0.28, annotated, 0.72, 0)
-        if fruit_bbox:
+
+        # Draw a visible rectangle and class/confidence label for every detected
+        # instance. Keep segmentation contours as well: the box is for quick
+        # recognition while the mask shows the actual predicted defect boundary.
+        display_names = {
+            "guava": "Guava",
+            "black_spot": "Black spot",
+            "disease_spot": "Anthracnose",
+            "scab": "Scab",
+            "sunburn": "Sunburn",
+            "blossom_end_rot": "Blossom end rot",
+        }
+        label_colors = {
+            "guava": (245, 245, 245),
+            **colors,
+        }
+        font_scale = max(0.45, min(0.75, w / 1400.0))
+        for confidence, class_name, _, bbox in candidates:
+            if bbox is None:
+                continue
+            x1, y1, x2, y2 = bbox
+            color = label_colors.get(class_name, (255, 180, 0))
+            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+            label = f"{display_names.get(class_name, class_name)} {confidence:.2f}"
+            (tw, th), baseline = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, 1)
+            label_y = max(th + baseline + 4, y1)
+            cv2.rectangle(annotated, (x1, label_y - th - baseline - 4),
+                          (min(w - 1, x1 + tw + 6), label_y), color, -1)
+            cv2.putText(annotated, label, (x1 + 3, label_y - baseline - 2),
+                        cv2.FONT_HERSHEY_SIMPLEX, font_scale, (20, 20, 20), 1, cv2.LINE_AA)
+
+        if fruit_bbox and not any(item[1] == "guava" and item[3] == fruit_bbox for item in candidates):
             x1, y1, x2, y2 = fruit_bbox
-            cv2.rectangle(annotated, (x1, y1), (x2, y2), (245, 245, 245), 1)
+            cv2.rectangle(annotated, (x1, y1), (x2, y2), (245, 245, 245), 2)
         cv2.putText(annotated, f"{grade.grade_name} | {grade.raw_defect_percent:.2f}%", (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (20, 20, 20), 3, cv2.LINE_AA)
         cv2.putText(annotated, f"{grade.grade_name} | {grade.raw_defect_percent:.2f}%", (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 1, cv2.LINE_AA)
 

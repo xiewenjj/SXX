@@ -6,7 +6,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-CLASS_NAMES = ["guava", "black_spot", "disease_spot", "sunburn", "blossom_end_rot"]
+CLASS_NAMES = ["guava", "black_spot", "disease_spot", "scab", "sunburn", "blossom_end_rot"]
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 
 

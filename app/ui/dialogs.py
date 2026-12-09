@@ -24,6 +24,7 @@ class SettingsDialog(QDialog):
         self.grade2 = QDoubleSpinBox(); self.grade2.setRange(0, 100); self.grade2.setDecimals(2); self.grade2.setSuffix(" %"); self.grade2.setValue(settings.grade2_max_percent)
         self.weight_black = self._weight(settings.black_spot_weight)
         self.weight_disease = self._weight(settings.disease_spot_weight)
+        self.weight_scab = self._weight(settings.scab_weight)
         self.weight_sunburn = self._weight(settings.sunburn_weight)
         self.weight_rot = self._weight(settings.blossom_end_rot_weight)
         self.confidence = QDoubleSpinBox(); self.confidence.setRange(.01, .99); self.confidence.setSingleStep(.05); self.confidence.setDecimals(2); self.confidence.setValue(confidence)
@@ -40,6 +41,7 @@ class SettingsDialog(QDialog):
         form.addRow("二级果缺陷占比上限", self.grade2)
         form.addRow("黑斑权重", self.weight_black)
         form.addRow("病斑权重", self.weight_disease)
+        form.addRow("疮痂病权重", self.weight_scab)
         form.addRow("日烧权重", self.weight_sunburn)
         form.addRow("花柱端腐病权重", self.weight_rot)
         form.addRow("模型置信度阈值", self.confidence)
@@ -60,7 +62,7 @@ class SettingsDialog(QDialog):
     def values(self):
         grade = GradeSettings(
             grade1_max_percent=self.grade1.value(), grade2_max_percent=self.grade2.value(),
-            black_spot_weight=self.weight_black.value(), disease_spot_weight=self.weight_disease.value(),
+            black_spot_weight=self.weight_black.value(), disease_spot_weight=self.weight_disease.value(),\n            scab_weight=self.weight_scab.value(),
             sunburn_weight=self.weight_sunburn.value(), blossom_end_rot_weight=self.weight_rot.value(),
         )
         grade.validate()

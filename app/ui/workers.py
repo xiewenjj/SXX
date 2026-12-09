@@ -12,6 +12,8 @@ from PySide6.QtCore import QThread, Signal
 
 from app.core.engine import GuavaSegmentationEngine
 from app.core.evaluation import evaluate_model
+# Set portable cache paths before Ultralytics/PyTorch are imported.
+from app.utils.paths import app_data_dir, bundle_dir, default_output_dir
 
 def _prepare_ultralytics_font(log) -> bool:
     """Seed Ultralytics Arial.ttf locally to avoid unreliable asset downloads."""

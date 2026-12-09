@@ -431,10 +431,7 @@ class MainWindow(QMainWindow):
         if not self.results:
             QMessageBox.information(self, "提示", "当前没有检测结果可以导出。")
             return
-        suggested = str(default_output_dir())
-        folder = QFileDialog.getExistingDirectory(self, "选择报告保存目录", suggested)
-        if not folder:
-            return
+        folder = str(default_output_dir())
         try:
             path = export_csv(self.results, folder)
             QMessageBox.information(self, "导出完成", f"检测报告已导出：\n{path}")

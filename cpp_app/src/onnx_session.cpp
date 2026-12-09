@@ -5,6 +5,7 @@
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
+#include <cctype>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/dnn.hpp>
 
@@ -46,6 +47,87 @@ inline float sigmoid(float value)
     }
     const float z = std::exp(value);
     return z / (1.0f + z);
+}
+
+std::string canonicalClass(std::string name)
+{
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
+        if (c == ' ' || c == '-') return '_';
+        return static_cast<char>(std::tolower(c));
+    });
+    if (name == "fruit" || name == "healthy" || name == "guava" ||
+        name == "番石榴" || name == "果实" || name == "水果") return "guava";
+    if (name == "blackspot" || name == "black_spot" || name == "黑斑") return "black_spot";
+    if (name == "anthracnose" || name == "disease_spot" || name == "lesion" ||
+        name == "病斑" || name == "病害斑") return "disease_spot";
+    if (name == "scab" || name == "疮痂" || name == "疮痂病") return "scab";
+    if (name == "sunburn" || name == "日烧" || name == "日灼") return "sunburn";
+    if (name == "styler_end_root" || name == "stylar_end_rot" ||
+        name == "blossom_end_rot" || name == "blossom_end_rot_disease" ||
+        name == "花柱端腐病" || name == "蒂腐") return "blossom_end_rot";
+    return name;
+}
+
+cv::Mat cleanBinaryMask(const cv::Mat& source)
+{
+    cv::Mat binary;
+    cv::compare(source, 0, binary, cv::CMP_GT);
+    auto removeSmall = [](const cv::Mat& input) {
+        cv::Mat labels, stats, centroids;
+        const int count = cv::connectedComponentsWithStats(input, labels, stats, centroids, 8, CV_32S);
+        cv::Mat filtered = cv::Mat::zeros(input.size(), CV_8UC1);
+        for (int i = 1; i < count; ++i) {
+            if (stats.at<int>(i, cv::CC_STAT_AREA) >= 3) {
+                filtered.setTo(255, labels == i);
+            }
+        }
+        return filtered;
+    };
+    binary = removeSmall(binary);
+    if (cv::countNonZero(binary) > 0) {
+        cv::morphologyEx(binary, binary, cv::MORPH_CLOSE,
+                         cv::Mat::ones(3, 3, CV_8UC1));
+        binary = removeSmall(binary);
+    }
+    return binary;
+}
+
+cv::Mat fallbackFruitMask(const cv::Mat& image)
+{
+    const int h = image.rows;
+    const int w = image.cols;
+    const double scale = std::min(1.0, 900.0 / static_cast<double>(std::max(h, w)));
+    cv::Mat small;
+    if (scale < 1.0) cv::resize(image, small, cv::Size(std::max(1, static_cast<int>(w * scale)),
+                                                        std::max(1, static_cast<int>(h * scale))));
+    else small = image.clone();
+    const int sh = small.rows, sw = small.cols;
+    cv::Mat gcMask = cv::Mat::zeros(sh, sw, CV_8UC1);
+    cv::Rect rect(std::max(1, static_cast<int>(sw * 0.08)),
+                  std::max(1, static_cast<int>(sh * 0.08)),
+                  std::max(2, static_cast<int>(sw * 0.84)),
+                  std::max(2, static_cast<int>(sh * 0.84)));
+    rect &= cv::Rect(0, 0, sw, sh);
+    cv::Mat bgd = cv::Mat::zeros(1, 65, CV_64F);
+    cv::Mat fgd = cv::Mat::zeros(1, 65, CV_64F);
+    try {
+        cv::grabCut(small, gcMask, rect, bgd, fgd, 3, cv::GC_INIT_WITH_RECT);
+        cv::Mat mask = (gcMask == cv::GC_FGD) | (gcMask == cv::GC_PR_FGD);
+        mask.convertTo(mask, CV_8UC1, 255);
+        cv::morphologyEx(mask, mask, cv::MORPH_CLOSE, cv::Mat::ones(9, 9, CV_8UC1));
+        std::vector<std::vector<cv::Point>> contours;
+        cv::findContours(mask, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+        if (!contours.empty()) {
+            const auto best = std::max_element(contours.begin(), contours.end(),
+                [](const auto& a, const auto& b) { return cv::contourArea(a) < cv::contourArea(b); });
+            mask.setTo(0);
+            cv::drawContours(mask, std::vector<std::vector<cv::Point>>{*best}, 0, 255, cv::FILLED);
+        }
+        if (scale < 1.0) cv::resize(mask, mask, cv::Size(w, h), 0, 0, cv::INTER_NEAREST);
+        return mask;
+    } catch (const cv::Exception&) {
+        return cv::Mat::zeros(h, w, CV_8UC1);
+    }
 }
 }
 
@@ -275,16 +357,23 @@ SegmentationResult OnnxSession::predict(const cv::Mat& bgr, float confidence,
     result.inputHeight = inputHeight_;
     result.annotated = bgr.clone();
 
+    const std::vector<std::string> defectClasses = {
+        "black_spot", "disease_spot", "scab", "sunburn", "blossom_end_rot"
+    };
+    std::map<std::string, cv::Mat> perClassMasks;
+    for (const auto& key : defectClasses) {
+        perClassMasks.emplace(key, cv::Mat::zeros(bgr.size(), CV_8UC1));
+        result.defectAreaByClass[key] = 0;
+    }
+
     for (const int index : keep) {
         cv::Mat logits(protoHeight, protoWidth, CV_32F, cv::Scalar(0));
         for (int k = 0; k < protoChannels; ++k) {
             const float weight = coefficients[index][static_cast<size_t>(k)];
             const float* channel = proto + static_cast<size_t>(k) * protoHeight * protoWidth;
-            for (int p = 0; p < protoHeight * protoWidth; ++p) {
+            for (int p = 0; p < protoHeight * protoWidth; ++p)
                 logits.ptr<float>()[p] += weight * channel[p];
-            }
         }
-
         cv::Mat probability(protoHeight, protoWidth, CV_32F);
         for (int y = 0; y < protoHeight; ++y) {
             auto* dst = probability.ptr<float>(y);
@@ -298,11 +387,9 @@ SegmentationResult OnnxSession::predict(const cv::Mat& bgr, float confidence,
         const cv::Rect box = boxes[index];
         cv::Mat boxMask = cv::Mat::zeros(binary.size(), CV_8UC1);
         binary(box).copyTo(boxMask(box));
-
         const cv::Rect content(lb.left, lb.top, lb.resizedWidth, lb.resizedHeight);
-        cv::Mat unpadded = boxMask(content);
         cv::Mat originalMask;
-        cv::resize(unpadded, originalMask, bgr.size(), 0, 0, cv::INTER_NEAREST);
+        cv::resize(boxMask(content), originalMask, bgr.size(), 0, 0, cv::INTER_NEAREST);
 
         const int x1 = std::clamp(static_cast<int>(std::floor((box.x - lb.left) / lb.scale)), 0, bgr.cols - 1);
         const int y1 = std::clamp(static_cast<int>(std::floor((box.y - lb.top) / lb.scale)), 0, bgr.rows - 1);
@@ -316,18 +403,104 @@ SegmentationResult OnnxSession::predict(const cv::Mat& bgr, float confidence,
         detection.classId = classIds[index];
         detection.confidence = scores[index];
         detection.box = originalBox;
-        detection.mask = originalMask;
+        detection.mask = cleanBinaryMask(originalMask);
+        const std::string rawName = detection.classId >= 0 && detection.classId < static_cast<int>(classNames.size())
+            ? classNames[static_cast<size_t>(detection.classId)] : ("class_" + std::to_string(detection.classId));
+        detection.canonicalClass = canonicalClass(rawName);
         result.detections.push_back(std::move(detection));
     }
 
-    const std::vector<cv::Scalar> palette = {
-        cv::Scalar(30, 30, 230), cv::Scalar(0, 180, 255), cv::Scalar(210, 60, 180),
-        cv::Scalar(0, 165, 255), cv::Scalar(0, 220, 220), cv::Scalar(80, 200, 80)
-    };
-    cv::Mat overlay = result.annotated.clone();
+    result.fruitMask = cv::Mat::zeros(bgr.size(), CV_8UC1);
+    cv::Rect fruitBox;
+    bool hasFruit = false;
+    int largestFruitArea = 0;
     for (const auto& detection : result.detections) {
-        const cv::Scalar color = palette[static_cast<size_t>(std::max(0, detection.classId)) % palette.size()];
-        overlay.setTo(color, detection.mask);
+        if (detection.canonicalClass != "guava") continue;
+        const int area = cv::countNonZero(detection.mask);
+        if (area > largestFruitArea) {
+            largestFruitArea = area;
+            result.fruitMask = detection.mask.clone();
+            fruitBox = detection.box;
+            hasFruit = true;
+        }
+    }
+    if (!hasFruit) {
+        result.fruitMask = fallbackFruitMask(bgr);
+        result.warnings.emplace_back("模型未检出 guava/番石榴 类，已尝试 GrabCut 轮廓兜底；请人工复核。");
+    }
+    result.fruitArea = cv::countNonZero(result.fruitMask);
+
+    if (result.fruitArea > 0) {
+        std::vector<size_t> defectOrder;
+        for (size_t i = 0; i < result.detections.size(); ++i) {
+            if (perClassMasks.count(result.detections[i].canonicalClass)) defectOrder.push_back(i);
+        }
+        std::sort(defectOrder.begin(), defectOrder.end(), [&](size_t a, size_t b) {
+            return result.detections[a].confidence > result.detections[b].confidence;
+        });
+        cv::Mat alreadyUsed = cv::Mat::zeros(bgr.size(), CV_8UC1);
+        for (const size_t i : defectOrder) {
+            const auto& detection = result.detections[i];
+            cv::Mat clipped;
+            cv::bitwise_and(detection.mask, result.fruitMask, clipped);
+            clipped = cleanBinaryMask(clipped);
+            cv::Mat notUsed, uniqueMask;
+            cv::bitwise_not(alreadyUsed, notUsed);
+            cv::bitwise_and(clipped, notUsed, uniqueMask);
+            cv::bitwise_or(perClassMasks[detection.canonicalClass],
+                           uniqueMask, perClassMasks[detection.canonicalClass]);
+            cv::bitwise_or(alreadyUsed, uniqueMask, alreadyUsed);
+        }
+
+        result.defectMask = cv::Mat::zeros(bgr.size(), CV_8UC1);
+        double weightedArea = 0.0;
+        const std::map<std::string, double> weights = {
+            {"black_spot", 1.0}, {"disease_spot", 1.2}, {"scab", 1.2},
+            {"sunburn", 1.1}, {"blossom_end_rot", 1.5}
+        };
+        for (const auto& key : defectClasses) {
+            const int area = cv::countNonZero(perClassMasks[key]);
+            result.defectAreaByClass[key] = area;
+            weightedArea += area * weights.at(key);
+            cv::bitwise_or(result.defectMask, perClassMasks[key], result.defectMask);
+        }
+        const double totalDefectArea = cv::countNonZero(result.defectMask);
+        result.rawDefectPercent = totalDefectArea / result.fruitArea * 100.0;
+        result.weightedDefectPercent = weightedArea / result.fruitArea * 100.0;
+        if (result.weightedDefectPercent <= 1.0) {
+            result.grade = 1; result.gradeName = "一级完好果";
+        } else if (result.weightedDefectPercent <= 5.0) {
+            result.grade = 2; result.gradeName = "二级轻微缺陷果";
+        } else {
+            result.grade = 3; result.gradeName = "三级严重缺陷果";
+        }
+    } else {
+        result.warnings.emplace_back("未能定位番石榴果体，暂不计算面积和等级。");
+        result.defectMask = cv::Mat::zeros(bgr.size(), CV_8UC1);
+    }
+    result.defectMasks = perClassMasks;
+
+    const std::map<std::string, cv::Scalar> colors = {
+        {"black_spot", cv::Scalar(30, 30, 230)}, {"scab", cv::Scalar(0, 180, 255)},
+        {"disease_spot", cv::Scalar(210, 60, 180)}, {"sunburn", cv::Scalar(0, 165, 255)},
+        {"blossom_end_rot", cv::Scalar(0, 220, 220)}
+    };
+    std::vector<std::vector<cv::Point>> fruitContours;
+    cv::findContours(result.fruitMask.clone(), fruitContours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+    cv::drawContours(result.annotated, fruitContours, -1, cv::Scalar(245, 245, 245), 2);
+    cv::Mat overlay = result.annotated.clone();
+    for (const auto& item : perClassMasks) {
+        if (cv::countNonZero(item.second) == 0) continue;
+        overlay.setTo(colors.at(item.first), item.second);
+        std::vector<std::vector<cv::Point>> contours;
+        cv::findContours(item.second.clone(), contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+        cv::drawContours(result.annotated, contours, -1, colors.at(item.first), 2);
+    }
+    cv::addWeighted(overlay, 0.28, result.annotated, 0.72, 0, result.annotated);
+
+    for (const auto& detection : result.detections) {
+        cv::Scalar color(245, 245, 245);
+        if (colors.count(detection.canonicalClass)) color = colors.at(detection.canonicalClass);
         cv::rectangle(result.annotated, detection.box, color, 2);
         const std::string label = (detection.classId >= 0 && detection.classId < static_cast<int>(classNames.size())
             ? classNames[static_cast<size_t>(detection.classId)] : ("class_" + std::to_string(detection.classId)))
@@ -336,6 +509,12 @@ SegmentationResult OnnxSession::predict(const cv::Mat& bgr, float confidence,
         cv::putText(result.annotated, label, cv::Point(detection.box.x, y - 5),
                     cv::FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv::LINE_AA);
     }
-    cv::addWeighted(overlay, 0.28, result.annotated, 0.72, 0, result.annotated);
+    if (result.grade > 0) {
+        const std::string summary = result.gradeName + " | " + cv::format("%.2f%%", result.rawDefectPercent);
+        cv::putText(result.annotated, summary, cv::Point(14, 30),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.75, cv::Scalar(20, 20, 20), 3, cv::LINE_AA);
+        cv::putText(result.annotated, summary, cv::Point(14, 30),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.75, cv::Scalar(255, 255, 255), 1, cv::LINE_AA);
+    }
     return result;
 }

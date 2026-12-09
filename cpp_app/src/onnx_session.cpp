@@ -1,6 +1,7 @@
 #include "onnx_session.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
@@ -237,7 +238,21 @@ SegmentationResult OnnxSession::predict(const cv::Mat& bgr, float confidence,
     }
 
     std::vector<int> keep;
-    cv::dnn::NMSBoxes(boxes, scores, confidence, nmsIou, keep);
+    for (int classId = 0; classId < classCount; ++classId) {
+        std::vector<cv::Rect> classBoxes;
+        std::vector<float> classScores;
+        std::vector<int> originalIndices;
+        for (size_t i = 0; i < boxes.size(); ++i) {
+            if (classIds[i] == classId) {
+                classBoxes.push_back(boxes[i]);
+                classScores.push_back(scores[i]);
+                originalIndices.push_back(static_cast<int>(i));
+            }
+        }
+        std::vector<int> classKeep;
+        cv::dnn::NMSBoxes(classBoxes, classScores, confidence, nmsIou, classKeep);
+        for (const int localIndex : classKeep) keep.push_back(originalIndices[static_cast<size_t>(localIndex)]);
+    }
     SegmentationResult result;
     result.inputWidth = inputWidth_;
     result.inputHeight = inputHeight_;

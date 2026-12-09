@@ -95,7 +95,7 @@ class TrainingDialog(QDialog):
         form.addRow("训练图像尺寸", self.image_size)
         form.addRow("设备（留空自动）", self.device)
         layout.addLayout(form)
-        layout.addWidget(QLabel("说明：首次使用 yolov8n-seg.pt 需要联网下载；训练结果保存在用户数据目录 output/training_runs。"))
+        layout.addWidget(QLabel("说明：首次使用 yolov8n-seg.pt 需要联网下载；数据、训练权重、日志和检测结果保存在软件目录 data 文件夹内。训练输出：data/output/training_runs。"))
         self.log_view = QPlainTextEdit(); self.log_view.setReadOnly(True); layout.addWidget(self.log_view, 1)
         buttons = QHBoxLayout()
         self.start_btn = QPushButton("开始训练"); self.close_btn = QPushButton("关闭")

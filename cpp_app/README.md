@@ -44,3 +44,13 @@ CPU 版本不依赖 NVIDIA 显卡。CUDA 版本后续还需加入 Provider 可�
 5. 只有新旧结果通过回归测试后，才把 C++ 程序设为默认启动入口。
 
 不要删除根目录 Python 启动入口，直到迁移验收完成。
+
+## 导出 ONNX 模型
+
+在现有 Python 环境中执行：
+
+```powershell
+python tools/export_onnx.py --weights runs/segment/guava_yolov8_seg/weights/best.pt --output models/guava_best.onnx --imgsz 640 --device cpu
+```
+
+若训练电脑具备兼容的 NVIDIA GPU，可将 `--device cpu` 改为 `--device 0`。脚本会同时生成 `guava_best.onnx.json`，保存模型实际类别名称和 ID 顺序，供 C++ 推理端使用。请勿手工重排类别 ID。

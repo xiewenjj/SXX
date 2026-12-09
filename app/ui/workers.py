@@ -120,9 +120,19 @@ class TrainingWorker(QThread):
                 torch.set_num_interop_threads(2)
             except RuntimeError:
                 pass
-            use_cuda = torch.cuda.is_available() and self.device.strip().lower() != "cpu"
-            train_batch = 8 if use_cuda else 4
-            self.log.emit(f"资源限制：CPU线程 {thread_limit}；训练批量 {train_batch}；数据缓存关闭。")
+            requested_device = self.device.strip().lower()
+            use_cuda = torch.cuda.is_available() and requested_device != "cpu"
+            if use_cuda:
+                train_device = self.device.strip() or "0"
+                train_batch = -1  # Ultralytics auto-selects a safe batch from available VRAM.
+                train_workers = 2
+                gpu_name = torch.cuda.get_device_name(0)
+                self.log.emit(f"已启用 NVIDIA CUDA：{gpu_name}；批量大小自动适配显存；数据加载线程 {train_workers}。")
+            else:
+                train_device = "cpu"
+                train_batch = 2
+                train_workers = 0
+                self.log.emit(f"未检测到可用 CUDA，使用 CPU；CPU线程 {thread_limit}；训练批量 {train_batch}。")
             from ultralytics import YOLO
             weights = Path(self.base_weights).expanduser()
             if not weights.is_absolute() and not weights.is_file():
@@ -151,10 +161,18 @@ class TrainingWorker(QThread):
                 suffix = " | " + ", ".join(items[:4]) if items else ""
                 self.log.emit(f"训练进度：{epoch}/{total}{suffix}")
             model.add_callback("on_fit_epoch_end", on_epoch_end)
+            def on_train_batch_end(trainer):
+                batch_index = int(getattr(trainer, "batch_i", 0)) + 1
+                batch_total = int(getattr(trainer, "nb", 0) or 0)
+                if batch_index == 1 or batch_index % 10 == 0 or (batch_total and batch_index >= batch_total):
+                    epoch = int(getattr(trainer, "epoch", 0)) + 1
+                    total_epochs = int(getattr(trainer, "epochs", self.epochs))
+                    self.log.emit(f"当前进度：第 {epoch}/{total_epochs} 轮，批次 {batch_index}/{batch_total or '?'}")
+            model.add_callback("on_train_batch_end", on_train_batch_end)
             run_root = default_output_dir() / "training_runs"
             model.train(data=self.data_yaml, epochs=self.epochs, imgsz=self.image_size,
                 project=str(run_root), name="guava_yolov8_seg", exist_ok=True,
-                device=self.device or None, batch=train_batch, workers=0, cache=False, amp=use_cuda, patience=30, plots=font_ready,
+                device=train_device, batch=train_batch, workers=train_workers, cache=False, amp=use_cuda, patience=30, plots=font_ready,
                 fliplr=0.5, flipud=0.25, scale=0.5, hsv_h=0.015, hsv_s=0.7, hsv_v=0.4)
             save_dir = Path(getattr(getattr(model, "trainer", None), "save_dir", run_root / "guava_yolov8_seg"))
             best = save_dir / "weights" / "best.pt"

@@ -52,10 +52,12 @@ jobs:
             --hidden-import app.ui.dataset_dialog `
             --hidden-import app.ui.camera_dialog `
             --hidden-import app.ui.workers `
-            --collect-submodules app.ui `
+            --collect-submodules app `
+            --paths . `
             launcher.py
           if (!(Test-Path "dist/GuavaDefectInspector/GuavaDefectInspector.exe")) { throw "Executable was not generated" }
           if (!(Test-Path "app/ui/dialogs.py")) { throw "Source module app/ui/dialogs.py is missing" }
+          python -c "import app.ui.dialogs, app.ui.dataset_dialog, app.ui.camera_dialog, app.ui.workers; print('UI imports OK in build environment')"
           python -c "import ast,pathlib; ast.parse(pathlib.Path('launcher.py').read_text(encoding='utf-8')); print('Launcher import syntax OK')"
           Compress-Archive -Path "dist/GuavaDefectInspector/*" -DestinationPath "GuavaDefectInspector-Windows-x64.zip" -Force
 

@@ -112,7 +112,8 @@ std::string canonicalClass(std::string name)
     if (name == "scab" || name == "疮痂" || name == "疮痂病") return "scab";
     if (name == "sunburn" || name == "日烧" || name == "日灼") return "sunburn";
     if (name == "styler_end_root" || name == "stylar_end_rot" ||
-        name == "blossom_end_rot" || name == "blossom_end_rot_disease" ||
+        name == "stylar_end_root" || name == "blossom_end_rot" ||
+        name == "blossom_end_rot_disease" ||
         name == "花柱端腐病" || name == "蒂腐") return "blossom_end_rot";
     return name;
 }

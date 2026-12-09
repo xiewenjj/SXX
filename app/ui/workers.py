@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 import os
 import shutil
+import sys
+import traceback
 
 import cv2
 import numpy as np
@@ -97,16 +99,22 @@ class TrainingWorker(QThread):
         self.device = device
 
     def run(self) -> None:
+        # PyInstaller --windowed may expose None for stdout/stderr. Ultralytics
+        # and dependencies can call write() during model initialization.
+        old_stdout, old_stderr = sys.stdout, sys.stderr
+        stdout_guard = open(os.devnull, "w", encoding="utf-8") if old_stdout is None else None
+        stderr_guard = open(os.devnull, "w", encoding="utf-8") if old_stderr is None else None
+        if stdout_guard is not None:
+            sys.stdout = stdout_guard
+        if stderr_guard is not None:
+            sys.stderr = stderr_guard
         try:
             from app.utils.paths import default_output_dir
-
             self.log.emit("正在检查训练字体，避免从网络下载 Arial.ttf……")
             font_ready = _prepare_ultralytics_font(self.log)
             from ultralytics import YOLO
-
             self.log.emit("正在初始化 YOLOv8-Seg 训练模型……")
             model = YOLO(self.base_weights)
-
             def on_epoch_end(trainer):
                 epoch = int(getattr(trainer, "epoch", 0)) + 1
                 total = int(getattr(trainer, "epochs", self.epochs))
@@ -121,32 +129,35 @@ class TrainingWorker(QThread):
                                 continue
                 suffix = " | " + ", ".join(items[:4]) if items else ""
                 self.log.emit(f"训练进度：{epoch}/{total}{suffix}")
-
             model.add_callback("on_fit_epoch_end", on_epoch_end)
             run_root = default_output_dir() / "training_runs"
-            model.train(
-                data=self.data_yaml,
-                epochs=self.epochs,
-                imgsz=self.image_size,
-                project=str(run_root),
-                name="guava_yolov8_seg",
-                exist_ok=True,
-                device=self.device or None,
-                # The GUI is frozen with PyInstaller on Windows; zero DataLoader
-                # workers avoids child-process re-entry into the packaged GUI.
-                workers=0,
-                patience=30,
-                plots=font_ready,
-                fliplr=0.5, flipud=0.25, scale=0.5, hsv_h=0.015, hsv_s=0.7, hsv_v=0.4,
-            )
+            model.train(data=self.data_yaml, epochs=self.epochs, imgsz=self.image_size,
+                project=str(run_root), name="guava_yolov8_seg", exist_ok=True,
+                device=self.device or None, workers=0, patience=30, plots=font_ready,
+                fliplr=0.5, flipud=0.25, scale=0.5, hsv_h=0.015, hsv_s=0.7, hsv_v=0.4)
             save_dir = Path(getattr(getattr(model, "trainer", None), "save_dir", run_root / "guava_yolov8_seg"))
             best = save_dir / "weights" / "best.pt"
-            if best.exists():
-                self.completed.emit(str(best))
-            else:
-                self.completed.emit(str(save_dir / "weights"))
+            if not best.is_file():
+                raise FileNotFoundError(f"训练结束但没有生成 best.pt：{best}")
+            self.completed.emit(str(best))
         except Exception as exc:
-            self.failed.emit(str(exc))
+            detail = traceback.format_exc()
+            try:
+                from app.utils.paths import default_output_dir
+                log_path = default_output_dir() / "training_error.log"
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.write_text(detail, encoding="utf-8")
+                message = f"{exc}\n详细错误日志：{log_path}"
+            except Exception:
+                message = f"{exc}\n{detail}"
+            self.failed.emit(message)
+        finally:
+            if stdout_guard is not None:
+                sys.stdout = old_stdout
+                stdout_guard.close()
+            if stderr_guard is not None:
+                sys.stderr = old_stderr
+                stderr_guard.close()
 
 
 class ValidationWorker(QThread):

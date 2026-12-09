@@ -518,7 +518,13 @@ SegmentationResult OnnxSession::predict(const cv::Mat& bgr, float confidence,
         const double totalDefectArea = cv::countNonZero(result.defectMask);
         result.rawDefectPercent = totalDefectArea / result.fruitArea * 100.0;
         result.weightedDefectPercent = weightedArea / result.fruitArea * 100.0;
-        if (result.weightedDefectPercent <= 1.0) {
+        if (totalDefectArea <= 0.0) {
+            // No predicted defect mask is not proof of a healthy fruit.
+            // Fail closed and require manual review instead of false Grade 1.
+            result.grade = 0;
+            result.gradeName = "待人工复核";
+            result.warnings.emplace_back("模型未检出任何缺陷掩膜，不能据此判定为一级完好果。请核对可见异常、类别映射、置信度和训练标注。");
+        } else if (result.weightedDefectPercent <= 1.0) {
             result.grade = 1; result.gradeName = "一级完好果";
         } else if (result.weightedDefectPercent <= 5.0) {
             result.grade = 2; result.gradeName = "二级轻微缺陷果";

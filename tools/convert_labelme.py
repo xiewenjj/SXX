@@ -8,7 +8,7 @@ ALIASES = {
  "fruit":"guava", "healthy":"guava", "guava":"guava",
  "anthracnose":"disease_spot", "scab":"scab", "sunburn":"sunburn",
  "styler end root":"blossom_end_rot", "stylar end rot":"blossom_end_rot",
- "styler_end_root":"blossom_end_rot", "stylar_end_rot":"stylar_end_rot",
+ "styler_end_root":"blossom_end_rot", "stylar_end_rot":"blossom_end_rot",
  "stylar_end_rot_disease":"blossom_end_rot"
 }
 EXTS={".jpg",".jpeg",".png",".bmp",".tif",".tiff",".webp"}

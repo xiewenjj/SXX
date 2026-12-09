@@ -1,0 +1,61 @@
+name: Build C++ Qt ONNX Runtime (migration)
+
+on:
+  push:
+    branches: [ "migration/**" ]
+    paths:
+      - "cpp_app/**"
+      - ".github/workflows/build-cpp-windows.yml"
+  pull_request:
+    paths:
+      - "cpp_app/**"
+      - ".github/workflows/build-cpp-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-cpp-windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+
+      - name: Download ONNX Runtime CPU SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/microsoft/onnxruntime/releases/download/v1.20.1/onnxruntime-win-x64-1.20.1.zip"
+          Invoke-WebRequest -Uri $url -OutFile onnxruntime.zip
+          Expand-Archive -Path onnxruntime.zip -DestinationPath onnxruntime-package
+          $sdk = Get-ChildItem onnxruntime-package -Directory | Select-Object -First 1
+          "ONNXRUNTIME_ROOT=$($sdk.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Configure CMake
+        shell: pwsh
+        run: cmake -S cpp_app -B build/cpp -A x64 -DONNXRUNTIME_ROOT="$env:ONNXRUNTIME_ROOT" -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+
+      - name: Build C++ application
+        run: cmake --build build/cpp --config Release
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          $exe = "build/cpp/Release/GuavaDefectInspectorCpp.exe"
+          if (!(Test-Path $exe)) { throw "C++ executable was not generated: $exe" }

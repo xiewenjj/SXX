@@ -5,6 +5,7 @@
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <cctype>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/dnn.hpp>
@@ -187,7 +188,7 @@ void OnnxSession::load(const std::wstring& modelPath, Provider provider)
     auto createCpuSession = [&]() {
         Ort::SessionOptions options;
         options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-        options.SetIntraOpNumThreads(0);
+        options.SetIntraOpNumThreads(std::max(1u, std::min(4u, std::thread::hardware_concurrency())));
         options.SetInterOpNumThreads(1);
         session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options);
         activeProvider_ = "CPU";

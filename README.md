@@ -218,3 +218,11 @@ python -m pytest -q
 - YOLOv8-Seg ONNX 导出脚本：`tools/export_onnx.py`
 
 迁移验收前请继续使用根目录原 Python 启动入口，不要删除原有训练、数据转换和模型评估功能。
+
+
+## C++ / Qt + ONNX Runtime 迁移版（开发分支）
+
+已在 `migration/cpp-qt-onnx` 分支加入 C++/Qt 主程序和单张 YOLOv8-Seg ONNX 推理、掩膜解码、初步面积统计与等级计算。原 Python 主程序、Ultralytics 训练、LabelMe 转换和评估功能均保留。C++ 版本尚未完成批量检测、相机、报告导出和真实模型逐图回归，不应替换当前 Python 完整版。
+
+- [C++ 工程构建与模型导出说明](cpp_app/README.md)
+- [迁移阶段与验收要求](docs/CPP_ONNX_MIGRATION.md)

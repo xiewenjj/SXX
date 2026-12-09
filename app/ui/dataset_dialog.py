@@ -53,7 +53,13 @@ class DatasetConversionDialog(QDialog):
     def clear_sources(self): self.sources=[]; self.list.clear()
     def choose_output(self):
         folder=QFileDialog.getExistingDirectory(self,"选择 YOLO 数据集保存目录")
-        if folder:\n            try:\n                Path(folder).resolve().relative_to(app_data_dir().resolve())\n            except ValueError:\n                QMessageBox.warning(self,"保存位置限制","数据集只能保存在软件目录下的 data 文件夹中。")\n                return\n            self.output.setText(folder)
+        if folder:
+            try:
+                Path(folder).resolve().relative_to(app_data_dir().resolve())
+            except ValueError:
+                QMessageBox.warning(self,"保存位置限制","数据集只能保存在软件目录下的 data 文件夹中。")
+                return
+            self.output.setText(folder)
     def start_convert(self):
         if not self.sources:
             QMessageBox.information(self,"提示","请先添加至少一个原始数据文件夹。"); return
@@ -62,7 +68,12 @@ class DatasetConversionDialog(QDialog):
             QMessageBox.information(self,"提示","请选择数据集输出目录。"); return
         if self.val.value()+self.test.value()>=100:
             QMessageBox.warning(self,"比例错误","验证集与测试集比例之和必须小于 100%。"); return
-        try:\n            Path(target).resolve().relative_to(app_data_dir().resolve())\n        except ValueError:\n            QMessageBox.warning(self,"保存位置限制","数据集只能保存在软件目录下的 data 文件夹中。")\n            return\n        self.start.setEnabled(False); self.close_btn.setEnabled(True)
+        try:
+            Path(target).resolve().relative_to(app_data_dir().resolve())
+        except ValueError:
+            QMessageBox.warning(self,"保存位置限制","数据集只能保存在软件目录下的 data 文件夹中。")
+            return
+        self.start.setEnabled(False); self.close_btn.setEnabled(True)
         self.log.appendPlainText("开始扫描 JSON、匹配图像并生成 YOLOv8-Seg 标签，请稍候……")
         self.worker=ConvertWorker(self.sources,target,self.val.value()/100.0,self.test.value()/100.0)
         self.worker.completed.connect(self.on_conversion_completed); self.worker.failed.connect(self.error); self.worker.start()
@@ -72,7 +83,8 @@ class DatasetConversionDialog(QDialog):
         for key,value in report.items(): self.log.appendPlainText(f"{key}: {value}")
         self.log.appendPlainText(f"训练配置文件：{Path(self.output.text())/'data.yaml'}")
         if self.isVisible():
-            QMessageBox.information(self,"数据集转换完成",f"已生成 {report['images']} 张图像的数据集。\n可在“训练模型”中选择 data.yaml。")
+            QMessageBox.information(self,"数据集转换完成",f"已生成 {report['images']} 张图像的数据集。
+可在“训练模型”中选择 data.yaml。")
     def error(self,message):
         self.start.setEnabled(True); self.close_btn.setEnabled(True)
         self.log.appendPlainText("转换失败："+message)

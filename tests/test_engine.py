@@ -101,3 +101,11 @@ def test_zero_defect_prediction_is_not_automatically_graded_as_healthy():
     assert result.grade.grade == 0
     assert result.grade.grade_name == "待人工复核"
     assert any("不能据此判定" in warning for warning in result.warnings)
+
+
+def test_styler_end_root_dataset_label_maps_to_blossom_end_rot():
+    from app.core.engine import canonical_class
+
+    assert canonical_class("Styler end Root") == "blossom_end_rot"
+    assert canonical_class("stylar end rot") == "blossom_end_rot"
+    assert canonical_class("Stylar end Root") == "blossom_end_rot"

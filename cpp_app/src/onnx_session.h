@@ -33,4 +33,5 @@ private:
     std::unique_ptr<Ort::Session> session_;
     int inputWidth_ = 640;
     int inputHeight_ = 640;
+    std::string activeProvider_ = "CPU";
 };

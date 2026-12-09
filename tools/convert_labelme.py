@@ -26,7 +26,7 @@ def convert_labelme(source_dirs, output_dir, val_ratio=.2, test_ratio=.1, seed=4
    image_name=data.get("imagePath") or (jp.stem+".jpg")
    ip=jp.parent / Path(image_name).name
    if not ip.is_file():
-    candidates=[p for p in jp.parent.iterdir() if p.is_file() and p.stem==Path(image_name).stem and p.suffix.lower() in EXTS]
+    candidates=[p for p in jp.parent.iterdir() if p.is_file() and p.stem==jp.stem and p.suffix.lower() in EXTS]
     ip=candidates[0] if candidates else None
    if ip is None or not ip.is_file(): skipped["missing_image"]+=1; continue
    key=(ip.resolve(), jp.stem)

@@ -113,6 +113,16 @@ class TrainingWorker(QThread):
             self.log.emit("步骤 1/4：检查本地训练字体……")
             font_ready = _prepare_ultralytics_font(self.log)
             self.log.emit("步骤 2/4：加载 Ultralytics 训练组件（首次启动可能需要几十秒）……")
+            import torch
+            thread_limit = max(1, min(4, os.cpu_count() or 4))
+            torch.set_num_threads(thread_limit)
+            try:
+                torch.set_num_interop_threads(2)
+            except RuntimeError:
+                pass
+            use_cuda = torch.cuda.is_available() and self.device.strip().lower() != "cpu"
+            train_batch = 8 if use_cuda else 4
+            self.log.emit(f"资源限制：CPU线程 {thread_limit}；训练批量 {train_batch}；数据缓存关闭。")
             from ultralytics import YOLO
             weights = Path(self.base_weights).expanduser()
             if not weights.is_absolute() and not weights.is_file():
@@ -144,7 +154,7 @@ class TrainingWorker(QThread):
             run_root = default_output_dir() / "training_runs"
             model.train(data=self.data_yaml, epochs=self.epochs, imgsz=self.image_size,
                 project=str(run_root), name="guava_yolov8_seg", exist_ok=True,
-                device=self.device or None, workers=0, patience=30, plots=font_ready,
+                device=self.device or None, batch=train_batch, workers=0, cache=False, amp=use_cuda, patience=30, plots=font_ready,
                 fliplr=0.5, flipud=0.25, scale=0.5, hsv_h=0.015, hsv_s=0.7, hsv_v=0.4)
             save_dir = Path(getattr(getattr(model, "trainer", None), "save_dir", run_root / "guava_yolov8_seg"))
             best = save_dir / "weights" / "best.pt"

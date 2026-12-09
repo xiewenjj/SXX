@@ -408,9 +408,9 @@ class MainWindow(QMainWindow):
         self.annotated_view.set_cv_image(result.annotated)
         self.mask_view.set_cv_image(result.defect_mask.astype(np.uint8) * 255)
         self.processed_view.set_cv_image(result.processed)
-        colors = {1: "#187443", 2: "#a96a00", 3: "#b42318"}
+        colors = {0: "#9a5b00", 1: "#187443", 2: "#a96a00", 3: "#b42318"}
         self.grade_label.setText(result.grade.grade_name)
-        self.grade_label.setStyleSheet(f"font-size:25px;font-weight:700;color:{colors[result.grade.grade]};padding:10px;background:#f3f6fa;border-radius:6px;")
+        self.grade_label.setStyleSheet(f"font-size:25px;font-weight:700;color:{colors.get(result.grade.grade, '#9a5b00')};padding:10px;background:#f3f6fa;border-radius:6px;")
         self.ratio_label.setText(f"缺陷面积占比：{result.grade.raw_defect_percent:.3f}%")
         self.weighted_label.setText(f"加权缺陷占比：{result.grade.weighted_defect_percent:.3f}%")
         self.fruit_area_label.setText(f"果皮区域面积：{result.fruit_area:,} px")

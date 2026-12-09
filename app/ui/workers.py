@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
+import shutil
 
 import cv2
 import numpy as np
@@ -8,6 +10,33 @@ from PySide6.QtCore import QThread, Signal
 
 from app.core.engine import GuavaSegmentationEngine
 from app.core.evaluation import evaluate_model
+
+def _prepare_ultralytics_font(log) -> bool:
+    """Seed Ultralytics Arial.ttf locally to avoid unreliable asset downloads."""
+    try:
+        from ultralytics.utils import USER_CONFIG_DIR
+        target = Path(USER_CONFIG_DIR) / "Arial.ttf"
+        if target.is_file() and target.stat().st_size > 10000:
+            return True
+        windir = Path(os.environ.get("WINDIR", "C:/Windows"))
+        candidates = [windir / "Fonts" / "arial.ttf", windir / "Fonts" / "Arial.ttf", windir / "Fonts" / "calibri.ttf"]
+        for candidate in candidates:
+            if candidate.is_file() and candidate.stat().st_size > 10000:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(candidate, target)
+                log.emit(f"已使用本机字体：{candidate.name}，跳过在线下载 Arial.ttf。")
+                return True
+        from matplotlib import font_manager
+        for item in font_manager.fontManager.ttflist:
+            candidate = Path(item.fname)
+            if candidate.is_file() and candidate.stat().st_size > 10000:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(candidate, target)
+                log.emit(f"本机没有 Arial，已使用本地字体：{candidate.name}。")
+                return True
+    except Exception as exc:
+        log.emit(f"本地字体准备失败：{exc}")
+    return False
 
 
 def read_image(path: str) -> np.ndarray:
@@ -69,8 +98,11 @@ class TrainingWorker(QThread):
 
     def run(self) -> None:
         try:
-            from ultralytics import YOLO
             from app.utils.paths import default_output_dir
+
+            self.log.emit("正在检查训练字体，避免从网络下载 Arial.ttf……")
+            font_ready = _prepare_ultralytics_font(self.log)
+            from ultralytics import YOLO
 
             self.log.emit("正在初始化 YOLOv8-Seg 训练模型……")
             model = YOLO(self.base_weights)
@@ -104,7 +136,7 @@ class TrainingWorker(QThread):
                 # workers avoids child-process re-entry into the packaged GUI.
                 workers=0,
                 patience=30,
-                plots=True,
+                plots=font_ready,
                 fliplr=0.5, flipud=0.25, scale=0.5, hsv_h=0.015, hsv_s=0.7, hsv_v=0.4,
             )
             save_dir = Path(getattr(getattr(model, "trainer", None), "save_dir", run_root / "guava_yolov8_seg"))

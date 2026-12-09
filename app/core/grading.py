@@ -7,6 +7,7 @@ from typing import Mapping
 DEFECT_CLASSES = {
     "black_spot": "黑斑",
     "disease_spot": "病斑",
+    "scab": "疮痂病",
     "sunburn": "日烧",
     "blossom_end_rot": "花柱端腐病",
 }
@@ -20,6 +21,7 @@ class GradeSettings:
     grade2_max_percent: float = 5.0
     black_spot_weight: float = 1.0
     disease_spot_weight: float = 1.2
+    scab_weight: float = 1.2
     sunburn_weight: float = 1.1
     blossom_end_rot_weight: float = 1.5
 
@@ -27,6 +29,7 @@ class GradeSettings:
         return {
             "black_spot": self.black_spot_weight,
             "disease_spot": self.disease_spot_weight,
+            "scab": self.scab_weight,
             "sunburn": self.sunburn_weight,
             "blossom_end_rot": self.blossom_end_rot_weight,
         }

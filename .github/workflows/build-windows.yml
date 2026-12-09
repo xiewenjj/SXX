@@ -37,6 +37,9 @@ jobs:
       - name: Run unit tests
         run: python -m pytest -q
 
+      - name: Download YOLOv8 segmentation starter weights
+        run: python -c "from ultralytics import YOLO; YOLO('yolov8n-seg.pt'); print('YOLOv8n-seg weights ready')"
+
       - name: Build Windows executable folder
         shell: pwsh
         run: |
@@ -44,6 +47,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --windowed --onedir `
             --name GuavaDefectInspector `
             --add-data "configs;configs" `
+            --add-data "yolov8n-seg.pt;." `
             --collect-all ultralytics `
             --collect-all torch `
             --collect-all torchvision `

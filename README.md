@@ -208,3 +208,13 @@ python -m pytest -q
 ## 十、第三方许可说明
 
 本项目使用 Ultralytics YOLOv8。Ultralytics 官方说明：学术课程项目和可公开完整源代码的开源项目可在 AGPL-3.0 条件下使用；若希望以闭源方式分发、用于商业产品或私有部署，应先确认是否需要 Enterprise License。发布时应同时遵守 PyTorch、OpenCV、Qt/PySide6 等依赖的各自许可。
+
+## C++ / Qt + ONNX Runtime 迁移版（开发中）
+
+已新增独立的 `cpp_app/` 工程和迁移验收计划，原 Python 程序仍是当前完整功能版本。C++ 工程目前处于第一阶段：Qt 窗口、图片预览、ONNX Runtime Session 加载及输入/输出形状检查。YOLOv8-Seg 后处理、面积量化、分级、批量检测和 Python 训练/转换/评估桥接尚未完成。
+
+- 迁移计划：[`docs/CPP_ONNX_MIGRATION.md`](docs/CPP_ONNX_MIGRATION.md)
+- C++ 工程构建说明：[`cpp_app/README.md`](cpp_app/README.md)
+- YOLOv8-Seg ONNX 导出脚本：`tools/export_onnx.py`
+
+迁移验收前请继续使用根目录原 Python 启动入口，不要删除原有训练、数据转换和模型评估功能。

@@ -39,7 +39,9 @@ public:
     bool isLoaded() const noexcept;
     std::vector<std::string> describe() const;
     SegmentationResult predict(const cv::Mat& bgr, float confidence,
-                               float nmsIou, const std::vector<std::string>& classNames,\n                               bool doPreprocess = true, bool useColorCorrection = true,\n                               bool suppressHighlights = false);
+                               float nmsIou, const std::vector<std::string>& classNames,
+                               bool doPreprocess = true, bool useColorCorrection = true,
+                               bool suppressHighlights = false);
 private:
     Ort::Env env_;
     std::unique_ptr<Ort::Session> session_;

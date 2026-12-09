@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import os
 from typing import Any
 
 import cv2
@@ -117,6 +118,23 @@ class GuavaSegmentationEngine:
         path = Path(model_path)
         if not path.exists():
             raise FileNotFoundError(f"找不到模型权重：{path}")
+        # Keep the desktop responsive on CPU-only machines. Limit OpenCV and
+        # PyTorch worker threads instead of allowing each library to occupy
+        # every logical CPU core.
+        thread_limit = max(1, min(4, os.cpu_count() or 4))
+        try:
+            cv2.setNumThreads(thread_limit)
+        except Exception:
+            pass
+        try:
+            import torch
+            torch.set_num_threads(thread_limit)
+            try:
+                torch.set_num_interop_threads(2)
+            except RuntimeError:
+                pass  # PyTorch may already have started its inter-op pool.
+        except Exception:
+            pass
         try:
             from ultralytics import YOLO
         except Exception as exc:

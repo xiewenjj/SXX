@@ -37,6 +37,9 @@ jobs:
       - name: Run unit tests
         run: python -m pytest -q
 
+      - name: Verify CUDA-enabled PyTorch package
+        run: python -c "import torch; print('PyTorch:', torch.__version__, 'CUDA build:', torch.version.cuda); assert torch.version.cuda is not None, 'CUDA-enabled PyTorch wheel was not installed'"
+
       - name: Download YOLOv8 segmentation starter weights
         run: python -c "from ultralytics import YOLO; YOLO('yolov8n-seg.pt'); print('YOLOv8n-seg weights ready')"
 

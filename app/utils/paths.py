@@ -12,30 +12,45 @@ def is_frozen() -> bool:
 
 
 def bundle_dir() -> Path:
+    """Directory containing bundled read-only application resources."""
     if is_frozen():
         return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     return Path(__file__).resolve().parents[2]
 
 
-def user_data_dir() -> Path:
-    if os.name == "nt":
-        root = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-    else:
-        root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    path = root / APP_NAME
+def app_dir() -> Path:
+    """Writable portable application directory beside the EXE (or project root)."""
+    if is_frozen():
+        return Path(sys.executable).resolve().parent
+    return bundle_dir()
+
+
+def app_data_dir() -> Path:
+    """All mutable application data stays inside the software directory."""
+    path = app_dir() / "data"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
+def user_data_dir() -> Path:
+    # Kept as a compatibility alias for existing callers.
+    return app_data_dir()
+
+
 def default_output_dir() -> Path:
-    path = user_data_dir() / "output"
+    path = app_data_dir() / "output"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def default_config_path() -> Path:
-    return user_data_dir() / "app_config.json"
+    return app_data_dir() / "app_config.json"
 
 
 def bundled_config_path() -> Path:
     return bundle_dir() / "configs" / "app_config.json"
+
+
+# Redirect Ultralytics/PyTorch caches before those libraries are imported.
+os.environ.setdefault("YOLO_CONFIG_DIR", str(app_data_dir() / "ultralytics"))
+os.environ.setdefault("TORCH_HOME", str(app_data_dir() / "torch"))

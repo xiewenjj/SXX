@@ -62,7 +62,8 @@ class SettingsDialog(QDialog):
     def values(self):
         grade = GradeSettings(
             grade1_max_percent=self.grade1.value(), grade2_max_percent=self.grade2.value(),
-            black_spot_weight=self.weight_black.value(), disease_spot_weight=self.weight_disease.value(),\n            scab_weight=self.weight_scab.value(),
+            black_spot_weight=self.weight_black.value(), disease_spot_weight=self.weight_disease.value(),
+            scab_weight=self.weight_scab.value(),
             sunburn_weight=self.weight_sunburn.value(), blossom_end_rot_weight=self.weight_rot.value(),
         )
         grade.validate()

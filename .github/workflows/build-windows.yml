@@ -55,7 +55,7 @@ jobs:
             --collect-submodules app.ui `
             launcher.py
           if (!(Test-Path "dist/GuavaDefectInspector/GuavaDefectInspector.exe")) { throw "Executable was not generated" }
-          $archive = & pyi-archive_viewer dist/GuavaDefectInspector/GuavaDefectInspector.exe -l
+          $archive = & pyi-archive_viewer -r -l dist/GuavaDefectInspector/GuavaDefectInspector.exe
           if ($LASTEXITCODE -ne 0 -or ($archive -notmatch "app.ui.dialogs")) { throw "Frozen executable is missing app.ui.dialogs" }
           Compress-Archive -Path "dist/GuavaDefectInspector/*" -DestinationPath "GuavaDefectInspector-Windows-x64.zip" -Force
 

@@ -2,7 +2,7 @@
 
 **Windows 桌面端 | Python + PySide6 + OpenCV + PyTorch + Ultralytics YOLOv8-Seg**
 
-本项目依据《基于深度学习的番石榴表皮缺陷检测系统设计》毕业设计任务书搭建，包含 Windows 桌面软件、YOLOv8-Seg 训练入口、COCO/VOC 数据集转换工具、批量检测、模型评估与 GitHub Actions 云端 Windows 编译流程。
+本项目依据《基于深度学习的番石榴表皮缺陷检测系统设计》毕业设计任务书搭建，包含 Windows 桌面软件、YOLOv8-Seg 训练入口、LabelMe/COCO/VOC 数据集转换工具、批量检测、模型评估与 GitHub Actions 云端 Windows 编译流程。
 
 > **重要说明**：任务书附件没有包含番石榴图像数据集、像素级标注或训练好的模型权重。因此本项目交付的是可运行的软件与完整训练/评估工程，不会伪造训练结果或检测准确率。要进行真实缺陷识别，需要先按本文的数据规范准备标注数据并训练出 `best.pt`，再在软件中加载该权重。
 
@@ -90,7 +90,7 @@ class_id x1 y1 x2 y2 x3 y3 ...
 
 更多标注细节见 [`docs/数据集制作与训练.md`](docs/数据集制作与训练.md)。
 
-## 四、VOC / COCO 数据集转换
+## 四、LabelMe / VOC / COCO 数据集转换\n\n### LabelMe JSON（本项目数据集）\n\n软件主界面点击“生成训练数据集”，添加一个或多个已解压的原始标注文件夹，选择输出目录，设置验证集和测试集比例后点击生成。程序递归扫描 JSON，按同目录文件名匹配图片；JSON 中 imagePath 指向旧目录时，会尝试按文件名在 JSON 同目录恢复匹配。保留 polygon 顶点并归一化，不把标注转换为矩形框。\n\n类别映射固定为：`fruit`、`Healthy` → `guava`；`anthracnose` → `disease_spot`；`Scab` → `scab`（单独类别）；`sunburn` → `sunburn`；`Styler end root` → `blossom_end_rot`。生成 `images/`、`labels/`、`data.yaml` 和 `conversion_report.json`。也可命令行执行：\n\n```powershell\npython tools/convert_labelme.py --sources D:\\guava\\annotations --output datasets\\guava --val-ratio 0.2 --test-ratio 0.1\n```\n\n请先解压 ZIP，再选择解压后的文件夹。\n\n### VOC / COCO 数据集转换
 
 ### COCO 实例分割 JSON
 

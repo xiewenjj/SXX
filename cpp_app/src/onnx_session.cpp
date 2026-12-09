@@ -54,33 +54,50 @@ OnnxSession::OnnxSession() : env_(ORT_LOGGING_LEVEL_WARNING, "GuavaDefectInspect
 void OnnxSession::load(const std::wstring& modelPath, Provider provider)
 {
     session_.reset();
-    Ort::SessionOptions options;
-    options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    options.SetIntraOpNumThreads(0);
-    options.SetInterOpNumThreads(1);
+    auto createCpuSession = [&]() {
+        Ort::SessionOptions options;
+        options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+        options.SetIntraOpNumThreads(0);
+        options.SetInterOpNumThreads(1);
+        session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options);
+        activeProvider_ = "CPU";
+    };
+
     if (provider == Provider::Cuda) {
 #ifdef GUAVA_ENABLE_CUDA
-        OrtSessionOptionsAppendExecutionProvider_CUDA(options, 0);
+        try {
+            Ort::SessionOptions options;
+            options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+            options.SetIntraOpNumThreads(0);
+            options.SetInterOpNumThreads(1);
+            OrtSessionOptionsAppendExecutionProvider_CUDA(options, 0);
+            session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options);
+            activeProvider_ = "NVIDIA CUDA";
+        } catch (const std::exception&) {
+            createCpuSession();
+            activeProvider_ = "CPU（CUDA 初始化失敗，已自動回退）";
+        }
 #else
-        throw std::runtime_error("当前程序未启用 CUDA。请使用 ONNX Runtime GPU SDK 重新编译。");
+        createCpuSession();
+        activeProvider_ = "CPU（当前构建未包含 CUDA，已自动回退）";
 #endif
+    } else {
+        createCpuSession();
     }
-#ifdef _WIN32
-    session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options);
-#else
-    session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options);
-#endif
 
     if (session_->GetInputCount() != 1 || session_->GetOutputCount() < 2) {
+        session_.reset();
         throw std::runtime_error("模型结构不符合 YOLOv8-Seg 导出格式：需要 1 个输入和至少 2 个输出。");
     }
     auto inputShape = session_->GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
     if (inputShape.size() != 4) {
+        session_.reset();
         throw std::runtime_error("ONNX 输入必须是 NCHW 四维张量。");
     }
     if (inputShape[2] > 0) inputHeight_ = static_cast<int>(inputShape[2]);
     if (inputShape[3] > 0) inputWidth_ = static_cast<int>(inputShape[3]);
     if (inputShape[0] > 0 && inputShape[0] != 1) {
+        session_.reset();
         throw std::runtime_error("当前 C++ 推理阶段只支持 batch=1 的 ONNX 模型。");
     }
 }
@@ -95,7 +112,7 @@ std::vector<std::string> OnnxSession::describe() const
     if (!session_) return {"尚未加载 ONNX 模型。"};
     std::vector<std::string> lines;
     Ort::AllocatorWithDefaultOptions allocator;
-    lines.emplace_back("ONNX 模型已加载。");
+    lines.emplace_back("ONNX 模型已加载，实际运行设备：" + activeProvider_);
     lines.emplace_back("输入节点数：" + std::to_string(session_->GetInputCount()));
     for (size_t i = 0; i < session_->GetInputCount(); ++i) {
         auto name = session_->GetInputNameAllocated(i, allocator);

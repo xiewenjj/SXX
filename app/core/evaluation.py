@@ -10,7 +10,7 @@ import yaml
 
 from .engine import canonical_class
 
-CLASS_ORDER = ["guava", "black_spot", "disease_spot", "sunburn", "blossom_end_rot"]
+CLASS_ORDER = ["guava", "black_spot", "disease_spot", "scab", "sunburn", "blossom_end_rot"]
 
 
 def _resolve_images(data: dict[str, Any], yaml_path: Path, split: str) -> list[Path]:

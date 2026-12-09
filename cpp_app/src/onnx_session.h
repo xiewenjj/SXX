@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <map>
 #include <string>
 #include <vector>
 #include <opencv2/core.hpp>
@@ -9,12 +10,23 @@ struct SegmentationDetection {
     int classId = -1;
     float confidence = 0.0f;
     cv::Rect box;
-    cv::Mat mask; // CV_8UC1, original image dimensions
+    cv::Mat mask;
+    std::string canonicalClass;
 };
 
 struct SegmentationResult {
     cv::Mat annotated;
+    cv::Mat fruitMask;
+    cv::Mat defectMask;
+    std::map<std::string, cv::Mat> defectMasks;
+    std::map<std::string, int> defectAreaByClass;
     std::vector<SegmentationDetection> detections;
+    std::vector<std::string> warnings;
+    int fruitArea = 0;
+    int grade = 0;
+    std::string gradeName;
+    double rawDefectPercent = 0.0;
+    double weightedDefectPercent = 0.0;
     int inputWidth = 0;
     int inputHeight = 0;
 };

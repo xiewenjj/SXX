@@ -48,11 +48,8 @@ jobs:
             --name GuavaDefectInspector `
             --add-data "configs;configs" `
             --add-data "yolov8n-seg.pt;." `
-            --collect-all ultralytics `
-            --collect-all torch `
-            --collect-all torchvision `
-            --collect-all cv2 `
-            --collect-all PySide6 `
+            --collect-submodules ultralytics `
+            --collect-data ultralytics `
             --hidden-import app.ui.dialogs `
             --hidden-import app.ui.dataset_dialog `
             --hidden-import app.ui.camera_dialog `

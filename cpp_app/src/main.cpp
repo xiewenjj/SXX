@@ -685,7 +685,7 @@ private:
             640, 320, 1280, 32, &ok);
         if (!ok) return;
         const QString device = QInputDialog::getItem(this, QStringLiteral("训练设备"), QStringLiteral("设备"),
-            {QStringLiteral("自动选择"), QStringLiteral("CPU"), QStringLiteral("NVIDIA GPU 0"), QStringLiteral("免费云端 GPU (Kaggle)")}, 0, false, &ok);
+            {QStringLiteral("自动选择"), QStringLiteral("CPU"), QStringLiteral("免费云端 GPU (Kaggle)")}, 0, false, &ok);
         if (!ok) return;
         if (device.startsWith(QStringLiteral("免费云端"))) {
             const QString username = QInputDialog::getText(this, QStringLiteral("Kaggle 账号"),
@@ -711,7 +711,7 @@ private:
             runHelper(args, QStringLiteral("免费 Kaggle GPU 训练"), environment);
             return;
         }
-        const QString deviceArg = device == "CPU" ? "cpu" : (device.startsWith("NVIDIA") ? "0" : "");
+        const QString deviceArg = device == "CPU" ? "cpu" : "";
         QStringList args = {"train", "--data", data, "--weights",
             weights.isEmpty() ? "yolov8n-seg.pt" : weights,
             "--epochs", QString::number(epochs), "--imgsz", QString::number(imageSize),

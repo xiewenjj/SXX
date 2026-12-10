@@ -233,6 +233,31 @@ print("SXX_BEST_MODEL=" + str(best))
         model = candidates[0]
         return model, sha256_file(model)
 
+    def submit_training_job(
+        self, request: TrainingRequest, dataset_slug: str, kernel_slug: str,
+        work_dir: Path, output_dir: Path, on_update: Callable[[str], None] | None = None,
+    ) -> tuple[Path, str]:
+        source = request.validate()
+        custom_weights = Path(request.weights).expanduser()
+        if not custom_weights.is_file():
+            custom_weights = None
+        self.verify()
+        self.create_private_dataset(
+            source, dataset_slug, "SXX Guava Training Data",
+            staging_parent=work_dir, weights=custom_weights,
+        )
+        self.create_training_kernel(request, dataset_slug, kernel_slug, work_dir / "kernel")
+        self.wait_for_completion(kernel_slug, on_update=on_update)
+        downloaded, digest = self.download_trained_model(kernel_slug, output_dir / "download")
+        final_dir = output_dir.resolve()
+        final_dir.mkdir(parents=True, exist_ok=True)
+        final_model = final_dir / (kernel_slug.split("/")[-1] + "_best.pt")
+        shutil.copy2(downloaded, final_model)
+        if sha256_file(final_model) != digest:
+            final_model.unlink(missing_ok=True)
+            raise KaggleError("下载模型的 SHA-256 校验失败，文件已丢弃。")
+        return final_model, digest
+
 
 def sha256_file(path: Path) -> str:
     import hashlib

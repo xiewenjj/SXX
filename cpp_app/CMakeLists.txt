@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
-find_package(OpenCV 4.8 REQUIRED COMPONENTS core imgproc imgcodecs dnn)
+find_package(OpenCV 4.8 REQUIRED COMPONENTS core imgproc imgcodecs dnn photo)
 option(GUAVA_ENABLE_CUDA "Enable ONNX Runtime CUDA Execution Provider" OFF)
 
 set(ONNXRUNTIME_ROOT "" CACHE PATH "ONNX Runtime SDK root")

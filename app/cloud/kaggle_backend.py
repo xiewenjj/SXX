@@ -283,7 +283,7 @@ print("SXX_BEST_MODEL=" + str(best))
         final_dir = output_dir.resolve()
         final_dir.mkdir(parents=True, exist_ok=True)
         final_model = final_dir / (kernel_slug.split("/")[-1] + "_best.pt")
-        shutil.copy2(downloaded, final_model)
+        shutil.move(str(downloaded), str(final_model))
         if sha256_file(final_model) != digest:
             final_model.unlink(missing_ok=True)
             raise KaggleError("下载模型的 SHA-256 校验失败，文件已丢弃。")

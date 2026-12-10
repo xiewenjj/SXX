@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping
@@ -181,6 +182,28 @@ print("SXX_BEST_MODEL=" + str(best))
     def status(self, kernel_slug: str) -> str:
         return self._run(["kernels", "status", kernel_slug], timeout=90)
 
+    def wait_for_completion(
+        self, kernel_slug: str, timeout_seconds: int = 24 * 60 * 60,
+        poll_interval: int = 30, on_update: Callable[[str], None] | None = None,
+    ) -> str:
+        if timeout_seconds <= 0 or poll_interval < 5:
+            raise KaggleError("云端任务超时和轮询间隔设置无效。")
+        started = time.monotonic()
+        terminal_success = ("COMPLETE", "COMPLETED", "SUCCEEDED")
+        terminal_failure = ("ERROR", "FAILED", "CANCELLED", "CANCELED")
+        while True:
+            current = self.status(kernel_slug)
+            upper = current.upper()
+            if on_update:
+                on_update(current)
+            if any(state in upper for state in terminal_success):
+                return current
+            if any(state in upper for state in terminal_failure):
+                raise KaggleError("Kaggle 训练任务未成功结束：" + current[-1500:])
+            if time.monotonic() - started >= timeout_seconds:
+                raise KaggleError("等待 Kaggle 训练超时；任务状态仍可在 Kaggle Notebook 页面查看。")
+            time.sleep(poll_interval)
+
     def download_output(self, kernel_slug: str, destination: Path) -> Path:
         target = destination.resolve()
         target.mkdir(parents=True, exist_ok=True)
@@ -188,6 +211,14 @@ print("SXX_BEST_MODEL=" + str(best))
         if not any(p.is_file() for p in target.rglob("*")):
             raise KaggleError("远程任务没有返回任何文件；请检查 Notebook 是否完成及输出目录。")
         return target
+
+    def download_trained_model(self, kernel_slug: str, destination: Path) -> tuple[Path, str]:
+        output = self.download_output(kernel_slug, destination)
+        candidates = sorted(output.rglob("best.pt"))
+        if not candidates:
+            raise KaggleError("远程训练输出中没有 best.pt，模型不会被标记为训练成功。")
+        model = candidates[0]
+        return model, sha256_file(model)
 
 
 def sha256_file(path: Path) -> str:

@@ -18,6 +18,11 @@ def main() -> int:
     app.setOrganizationName("GuavaDefectInspector")
     window = MainWindow()
     window.show()
+    if "--smoke-test" in sys.argv:
+        app.processEvents()
+        window.close()
+        app.processEvents()
+        return 0
     return app.exec()
 
 

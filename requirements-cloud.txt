@@ -1,0 +1,2 @@
+# Current Kaggle CLI: supports KAGGLE_API_TOKEN and script kernels.
+kaggle>=2.2.5,<3

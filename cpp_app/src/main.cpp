@@ -30,6 +30,9 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QProcess>
+#include <QProcessEnvironment>
+#include <QLineEdit>
+#include <QRegularExpression>
 #include <QPointer>
 #include <QPushButton>
 #include <QProgressBar>
@@ -158,7 +161,7 @@ private:
         suppressHighlights_ = new QCheckBox(QStringLiteral("抑制高光"));
         provider_ = new QComboBox();
         provider_->addItem(QStringLiteral("CPU 推理"), QStringLiteral("cpu"));
-        provider_->addItem(QStringLiteral("NVIDIA GPU（CUDA）"), QStringLiteral("cuda"));
+        provider_->addItem(QStringLiteral("NVIDIA GPU（DirectML）"), QStringLiteral("dml"));
         const QList<QWidget*> toolbarControls = {addFiles, addFolder, loadModel, detect,
             cameraToggle, capture, report, confidence_, iou_, preprocess_,
             colorCorrection_, suppressHighlights_, provider_};
@@ -171,10 +174,11 @@ private:
         auto* train = new QPushButton(QStringLiteral("训练模型"));
         auto* evaluate = new QPushButton(QStringLiteral("模型评估"));
         auto* exportOnnx = new QPushButton(QStringLiteral("导出 ONNX"));
-        auto* legacy = new QPushButton(QStringLiteral("原版完整工作台"));
+        auto* legacy = new QPushButton(QStringLiteral("完整功能工作台"));
         auto* exportImages = new QPushButton(QStringLiteral("导出标注图"));
         auto* clear = new QPushButton(QStringLiteral("清空队列"));
         tools->addWidget(convert); tools->addWidget(train); tools->addWidget(evaluate);
+        legacy->setToolTip(QStringLiteral("打开原有 Python 完整工作台，保留原版检测设置、分级规则、训练与数据管理功能。"));
         tools->addWidget(exportOnnx); tools->addWidget(legacy); tools->addWidget(exportImages); tools->addWidget(clear); tools->addStretch(1);
         root->addLayout(tools);
 
@@ -305,8 +309,8 @@ private:
             modelPath_, QStringLiteral("ONNX 模型 (*.onnx)"));
         if (path.isEmpty()) return;
         try {
-            const auto provider = provider_->currentData().toString() == "cuda"
-                ? OnnxSession::Provider::Cuda : OnnxSession::Provider::Cpu;
+            const auto provider = provider_->currentData().toString() == "dml"
+                ? OnnxSession::Provider::DirectML : OnnxSession::Provider::Cpu;
             auto candidate = std::make_unique<OnnxSession>();
             candidate->load(path.toStdWString(), provider);
             session_ = std::move(candidate);
@@ -560,7 +564,7 @@ private:
         return appDir_ + "/tools/SXXTools.exe";
     }
 
-    bool runHelper(const QStringList& args, const QString& title) {
+    bool runHelper(const QStringList& args, const QString& title, const QProcessEnvironment& environment = QProcessEnvironment::systemEnvironment()) {
         if (helperProcess_ && helperProcess_->state() != QProcess::NotRunning) {
             QMessageBox::information(this, QStringLiteral("任务正在运行"),
                 QStringLiteral("已有训练、转换或评估任务在运行，请等待当前任务结束。"));
@@ -589,6 +593,7 @@ private:
         QPointer<QPushButton> closeGuard(close);
         process->setProgram(executable);
         process->setArguments(args);
+        process->setProcessEnvironment(environment);
         process->setWorkingDirectory(appDir_);
         process->setProcessChannelMode(QProcess::MergedChannels);
         connect(process, &QProcess::readyRead, this, [this, process, outputGuard] {
@@ -681,9 +686,38 @@ private:
             640, 320, 1280, 32, &ok);
         if (!ok) return;
         const QString device = QInputDialog::getItem(this, QStringLiteral("训练设备"), QStringLiteral("设备"),
-            {QStringLiteral("自动选择"), QStringLiteral("CPU"), QStringLiteral("NVIDIA GPU 0")}, 0, false, &ok);
+            {QStringLiteral("自动选择"), QStringLiteral("CPU"), QStringLiteral("免费云端 GPU (Kaggle)")}, 0, false, &ok);
         if (!ok) return;
-        const QString deviceArg = device == "CPU" ? "cpu" : (device.startsWith("NVIDIA") ? "0" : "");
+        if (device.startsWith(QStringLiteral("免费云端"))) {
+            const QString username = QInputDialog::getText(this, QStringLiteral("Kaggle 账号"),
+                QStringLiteral("Kaggle 用户名（用于创建私有训练任务）"), QLineEdit::Normal, QString(), &ok).trimmed().toLower();
+            if (!ok || username.isEmpty()) return;
+            const QString token = QInputDialog::getText(this, QStringLiteral("Kaggle API Token"),
+                QStringLiteral("输入 Kaggle API Token。仅本次任务使用，不会写入软件目录。"), QLineEdit::Password, QString(), &ok);
+            if (!ok || token.isEmpty()) return;
+            const auto uploadConsent = QMessageBox::question(
+                this, QStringLiteral("确认上传训练数据"),
+                QStringLiteral("即将把所选 data.yaml 对应的数据集上传到你的 Kaggle 私有数据集，并在 Kaggle GPU 环境中训练。\n\n请确认数据集不含不应上传的个人信息或保密资料。此操作不会自动启用付费计算资源。是否继续？"),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (uploadConsent != QMessageBox::Yes) return;
+            QString slugUser = username;
+            slugUser.replace(QRegularExpression(QStringLiteral("[^a-z0-9_-]")), QStringLiteral("-"));
+            const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMddhhmmss"));
+            const QString job = QStringLiteral("sxx-guava-") + stamp;
+            QStringList args = {"cloud-train", "--data", data, "--username", slugUser,
+                "--dataset-slug", slugUser + "/sxx-data-" + stamp,
+                "--kernel-slug", slugUser + "/" + job,
+                "--weights", weights.isEmpty() ? "yolov8n-seg.pt" : weights,
+                "--epochs", QString::number(epochs), "--imgsz", QString::number(imageSize),
+                "--batch", "-1", "--workers", "2", "--patience", "30",
+                "--work-dir", dataDir_ + "/cloud_jobs/" + job,
+                "--output", dataDir_ + "/models/cloud_training"};
+            QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+            environment.insert(QStringLiteral("KAGGLE_API_TOKEN"), token);
+            runHelper(args, QStringLiteral("免费 Kaggle GPU 训练"), environment);
+            return;
+        }
+        const QString deviceArg = device == "CPU" ? "cpu" : "";
         QStringList args = {"train", "--data", data, "--weights",
             weights.isEmpty() ? "yolov8n-seg.pt" : weights,
             "--epochs", QString::number(epochs), "--imgsz", QString::number(imageSize),

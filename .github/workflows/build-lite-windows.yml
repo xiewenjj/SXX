@@ -1,0 +1,254 @@
+name: SXX lightweight Windows build (CPU + DirectML + Kaggle)
+# Rebuild after correcting the DirectML NuGet header include path.
+on:
+  push:
+    branches: ["rewrite/**"]
+    paths:
+      - "cpp_app/**"
+      - "tools/**"
+      - "app/**"
+      - "tests/**"
+      - "requirements.txt"
+      - "requirements-cloud.txt"
+      - ".github/workflows/build-lite-windows.yml"
+  pull_request:
+    paths:
+      - "cpp_app/**"
+      - "tools/**"
+      - "app/**"
+      - "tests/**"
+      - "requirements.txt"
+      - "requirements-cloud.txt"
+      - ".github/workflows/build-lite-windows.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: sxx-lite-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-cloud.txt
+            .github/workflows/build-lite-windows.yml
+      - name: Install CPU training and cloud dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt -r requirements-cloud.txt pyinstaller pytest six
+          python -c "import torch, ultralytics, kaggle, cv2; print('torch', torch.__version__, 'CUDA available', torch.cuda.is_available()); print('ultralytics', ultralytics.__version__); print('Kaggle CLI installed'); print('OpenCV', cv2.__version__)"
+      - name: Cache PyInstaller sidecar
+        id: pyinstaller-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/SXXTools
+            dist/SXXTools
+          key: sxx-pyinstaller-win311-${{ hashFiles('requirements.txt', 'requirements-cloud.txt', 'app/**/*.py', 'tools/**/*.py') }}
+      - name: Package Python tools sidecar (CPU only)
+        if: steps.pyinstaller-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m PyInstaller --noconfirm --onedir --console --name SXXTools --workpath build/SXXTools --collect-all ultralytics --collect-all kaggle --collect-all click --collect-submodules torch --collect-binaries torch --collect-all cv2 --collect-all PySide6 --collect-all numpy --collect-all yaml --collect-submodules app --collect-submodules tools --exclude-module torch.distributed --exclude-module torch.testing --exclude-module torch._inductor --exclude-module torch.utils.tensorboard --exclude-module numpy.tests --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebEngineQuick --hidden-import app.core.evaluation --hidden-import app.main --hidden-import tools.convert_labelme --hidden-import app.cloud.kaggle_backend --paths . tools/desktop_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw "SXXTools PyInstaller build failed." }
+          if (!(Test-Path "dist/SXXTools/SXXTools.exe")) { throw "SXXTools.exe was not generated." }
+      - name: Verify packaged Python tools
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist/SXXTools/SXXTools.exe")) { throw "SXXTools.exe is missing (cache/build output invalid)." }
+          & "dist/SXXTools/SXXTools.exe" cloud-train --help *> $null
+          if ($LASTEXITCODE -ne 0) { throw "Packaged cloud-train command smoke test failed." }
+      - name: Cache vcpkg binary packages
+        uses: actions/cache@v4
+        with:
+          path: .vcpkg-binary-cache
+          key: sxx-vcpkg-opencv-lite-${{ hashFiles('cpp_app/CMakeLists.txt') }}
+          restore-keys: |
+            sxx-vcpkg-opencv-lite-
+      - name: Install OpenCV
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT
+          if (-not $vcpkgRoot) { $vcpkgRoot = $env:VCPKG_ROOT }
+          if (-not $vcpkgRoot) { throw "VCPKG root is not available." }
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\.vcpkg-binary-cache" | Out-Null
+          $env:VCPKG_BINARY_SOURCES = "clear;files,$env:GITHUB_WORKSPACE\.vcpkg-binary-cache,readwrite"
+          & "$vcpkgRoot/vcpkg.exe" install "opencv4[dnn]:x64-windows"
+          if ($LASTEXITCODE -ne 0) { throw "OpenCV installation failed." }
+          "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Cache DirectML NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            onnxruntime-directml.nupkg
+            onnxruntime-directml-package
+            microsoft-ai-directml.nupkg
+            microsoft-ai-directml-package
+          key: sxx-directml-ort-1.24.4-dml-1.15.4-win-x64
+      - name: Download ONNX Runtime DirectML NuGet package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "1.24.4"
+          $directMlVersion = "1.15.4"
+          if (!(Test-Path "onnxruntime-directml-package/build/native/include/onnxruntime_cxx_api.h")) {
+            Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime.DirectML/$version" -OutFile onnxruntime-directml.nupkg
+            Expand-Archive -Path onnxruntime-directml.nupkg -DestinationPath onnxruntime-directml-package -Force
+          }
+
+          # The DirectML NuGet package keeps native assets under the NuGet
+          # build/native and runtimes/win-x64 layouts. The provider DLL is
+          # onnxruntime_providers_shared.dll (not providers_dml.dll).
+          $ortPackage = Join-Path $env:GITHUB_WORKSPACE "onnxruntime-directml-package"
+          $include = Join-Path $ortPackage "build/native/include"
+          $native = Join-Path $ortPackage "runtimes/win-x64/native"
+          $header = Join-Path $include "onnxruntime_cxx_api.h"
+          $dmlHeader = Join-Path $include "dml_provider_factory.h"
+          $library = Join-Path $native "onnxruntime.lib"
+          $runtime = Join-Path $native "onnxruntime.dll"
+          $sharedProvider = Join-Path $native "onnxruntime_providers_shared.dll"
+          $required = @($header, $dmlHeader, $library, $runtime, $sharedProvider)
+          $missing = @($required | Where-Object { -not (Test-Path $_) })
+          if ($missing.Count -gt 0) {
+            Get-ChildItem $ortPackage -File -Recurse | Select-Object -First 80 -ExpandProperty FullName | Write-Host
+            throw ("DirectML NuGet package is missing expected files: " + ($missing -join "; "))
+          }
+
+          # DirectML is a separate NuGet dependency; download its redistributable
+          # explicitly so the packaged application does not depend on the build
+          # runner's installed copy.
+          if (!(Get-ChildItem microsoft-ai-directml-package -Filter DirectML.dll -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+            Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.AI.DirectML/$directMlVersion" -OutFile microsoft-ai-directml.nupkg
+            Expand-Archive -Path microsoft-ai-directml.nupkg -DestinationPath microsoft-ai-directml-package -Force
+          }
+          $directMlDll = Get-ChildItem microsoft-ai-directml-package -Filter DirectML.dll -Recurse | Select-Object -First 1
+          if (-not $directMlDll) {
+            Get-ChildItem microsoft-ai-directml-package -File -Recurse | Select-Object -First 80 -ExpandProperty FullName | Write-Host
+            throw "Microsoft.AI.DirectML package does not contain DirectML.dll."
+          }
+
+          $root = Join-Path $env:GITHUB_WORKSPACE "onnxruntime-dml"
+          New-Item -ItemType Directory -Force -Path "$root/include","$root/lib","$root/bin" | Out-Null
+          Copy-Item (Join-Path $include "*") "$root/include" -Recurse -Force
+          Copy-Item $library "$root/lib/onnxruntime.lib" -Force
+          Get-ChildItem $native -Filter "*.dll" | Copy-Item -Destination "$root/bin" -Force
+          Copy-Item $directMlDll.FullName "$root/bin/DirectML.dll" -Force
+          "ONNXRUNTIME_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "DirectML runtime files:"
+          Get-ChildItem "$root/bin" | ForEach-Object { Write-Host ("{0} {1:N2} MiB" -f $_.Name, ($_.Length / 1MB)) }
+      - name: Configure and build Qt C++ application
+        shell: pwsh
+        run: |
+          cmake -S cpp_app -B build/cpp -A x64 -DONNXRUNTIME_ROOT="$env:ONNXRUNTIME_ROOT" -DGUAVA_ENABLE_DML=ON -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+          if ($LASTEXITCODE -ne 0) { throw "CMake configuration failed." }
+          cmake --build build/cpp --config Release --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "C++ build failed." }
+      - name: Package and enforce 1 GiB installed-directory limit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path "build/cpp/Release/GuavaDefectInspectorCpp.exe").Path
+          $out = Join-Path $env:GITHUB_WORKSPACE "dist/SXX-Windows-x64"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item $exe $out
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime (Join-Path $out "GuavaDefectInspectorCpp.exe")
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed." }
+          $opencvBin = Join-Path $env:VCPKG_ROOT "installed/x64-windows/bin"
+          Get-ChildItem $opencvBin -Filter "*.dll" | Copy-Item -Destination $out -Force
+          Get-ChildItem "$env:ONNXRUNTIME_ROOT/bin" -Filter "*.dll" | Copy-Item -Destination $out -Force
+          $toolsOut = Join-Path $out "tools"
+          New-Item -ItemType Directory -Force -Path $toolsOut | Out-Null
+          Copy-Item "dist/SXXTools/*" $toolsOut -Recurse -Force
+          New-Item -ItemType Directory -Force -Path (Join-Path $out "data/models"),(Join-Path $out "data/datasets"),(Join-Path $out "data/output"),(Join-Path $out "data/captures"),(Join-Path $out "data/cloud_jobs") | Out-Null
+          $gui = Start-Process -FilePath (Join-Path $out "GuavaDefectInspectorCpp.exe") -WorkingDirectory $out -PassThru
+          Start-Sleep -Seconds 10
+          $gui.Refresh()
+          if ($gui.HasExited) { throw "Main GUI startup smoke test failed (exit code $($gui.ExitCode))." }
+          Stop-Process -Id $gui.Id -Force
+          # The original Python workbench remains the compatibility path for
+          # every legacy workflow; verify that the packaged GUI still starts.
+          $legacyStdout = Join-Path $env:RUNNER_TEMP "sxx-workbench-stdout.log"
+          $legacyStderr = Join-Path $env:RUNNER_TEMP "sxx-workbench-stderr.log"
+          Remove-Item $legacyStdout,$legacyStderr -Force -ErrorAction SilentlyContinue
+          $legacyGui = Start-Process -FilePath (Join-Path $toolsOut "SXXTools.exe") -ArgumentList @("gui") -WorkingDirectory $out -PassThru -RedirectStandardOutput $legacyStdout -RedirectStandardError $legacyStderr
+          Start-Sleep -Seconds 12
+          $legacyGui.Refresh()
+          if ($legacyGui.HasExited) {
+            Write-Host "===== Python workbench stdout ====="
+            if (Test-Path $legacyStdout) { Get-Content $legacyStdout }
+            Write-Host "===== Python workbench stderr ====="
+            if (Test-Path $legacyStderr) { Get-Content $legacyStderr }
+            throw "Original full Python workbench failed to stay open (exit code $($legacyGui.ExitCode))."
+          }
+          Stop-Process -Id $legacyGui.Id -Force
+          $sidecar = Join-Path $toolsOut "SXXTools.exe"
+          foreach ($commandArgs in @(@("--help"),@("convert","--help"),@("train","--help"),@("cloud-train","--help"),@("export","--help"),@("evaluate","--help"))) {
+            & $sidecar @commandArgs *> $null
+            if ($LASTEXITCODE -ne 0) { throw "Sidecar command smoke test failed: $($commandArgs -join ' ')" }
+          }
+          $files = @(Get-ChildItem $out -File -Recurse -Force)
+          $bytes = [int64](($files | Measure-Object Length -Sum).Sum)
+          $report = @("Total bytes: $bytes","Total MiB: $([math]::Round($bytes / 1MB, 2))","Under 1 GiB: $($bytes -lt 1GB)","Largest files:")
+          foreach ($f in ($files | Sort-Object Length -Descending | Select-Object -First 40)) {
+            $relative = $f.FullName.Substring($out.Length).TrimStart([char]92,[char]47)
+            $report += "$([math]::Round($f.Length / 1MB, 2)) MiB$([char]9)$relative"
+          }
+          $report | Set-Content package-size-report.txt -Encoding UTF8
+          $report | ForEach-Object { Write-Host $_ }
+          if ($bytes -ge 1GB) { throw "Installed SXX directory exceeds 1 GiB: $([math]::Round($bytes / 1MB, 2)) MiB" }
+          Compress-Archive -Path $out -DestinationPath SXX-Windows-x64.zip -Force
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SXX-Windows-x64-Lite
+          path: |
+            SXX-Windows-x64.zip
+            package-size-report.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.0
+          name: SXX v0.2.0
+          target_commitish: ${{ github.sha }}
+          body: |
+            SXX lightweight Windows x64 release.
+
+            - CPU YOLOv8-Seg training retained locally.
+            - Kaggle GPU training integration.
+            - ONNX Runtime DirectML inference with CPU fallback.
+            - Original Python workbench retained as compatibility entry.
+            - Six guava classes retained; Scab remains independent.
+            - Installed application directory is checked against the 1 GiB limit during build.
+          files: |
+            SXX-Windows-x64.zip
+            package-size-report.txt
+          fail_on_unmatched_files: true
+          make_latest: true

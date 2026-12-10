@@ -82,3 +82,51 @@ def test_evaluation_allocates_mask_for_black_spot_class():
         assert int(masks[2].sum()) == 0
     finally:
         label.unlink(missing_ok=True)
+
+
+def test_segmentation_engine_keeps_scab_area_separate_from_fruit():
+    class Tensor:
+        def __init__(self, value):
+            self.value = np.asarray(value)
+
+        def cpu(self):
+            return self
+
+        def numpy(self):
+            return self.value
+
+    class Boxes:
+        cls = Tensor([0, 1])
+        conf = Tensor([0.99, 0.95])
+        xyxy = Tensor([[2, 2, 18, 18], [5, 5, 10, 10]])
+
+    class Masks:
+        def __init__(self):
+            fruit = np.zeros((20, 20), dtype=np.uint8)
+            fruit[2:18, 2:18] = 1
+            scab = np.zeros((20, 20), dtype=np.uint8)
+            scab[5:10, 5:10] = 1
+            self.data = Tensor([fruit, scab])
+
+    class Prediction:
+        boxes = Boxes()
+        masks = Masks()
+
+    class Model:
+        names = {0: "fruit", 1: "scab"}
+
+        def predict(self, **kwargs):
+            return [Prediction()]
+
+    from app.core.engine import GuavaSegmentationEngine
+
+    engine = GuavaSegmentationEngine()
+    engine.model = Model()
+    engine.class_names = Model.names
+    result = engine.predict(
+        np.zeros((20, 20, 3), dtype=np.uint8),
+        do_preprocess=False,
+    )
+    assert result.fruit_area == 256
+    assert result.defect_area_by_class["scab"] == 25
+    assert result.defect_area_by_class.get("disease_spot", 0) == 0

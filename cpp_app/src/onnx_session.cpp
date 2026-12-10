@@ -10,6 +10,9 @@
 #include <opencv2/imgproc.hpp>
 #include <opencv2/dnn.hpp>
 #include <opencv2/photo.hpp>
+#ifdef GUAVA_ENABLE_DML
+#include <onnxruntime/core/providers/dml/dml_provider_factory.h>
+#endif
 
 
 namespace {
@@ -193,25 +196,30 @@ void OnnxSession::load(const std::wstring& modelPath, Provider provider)
         activeProvider_ = "CPU";
     };
 
-    if (provider == Provider::Cuda) {
-#ifdef GUAVA_ENABLE_CUDA
+    if (provider == Provider::DirectML) {
+#ifdef GUAVA_ENABLE_DML
         try {
             Ort::SessionOptions options;
             options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
             options.SetIntraOpNumThreads(std::max(1u, std::min(4u, std::thread::hardware_concurrency())));
             options.SetInterOpNumThreads(1);
-            OrtCUDAProviderOptions cudaOptions{};
-            cudaOptions.device_id = 0;
-            options.AppendExecutionProvider_CUDA(cudaOptions);
+            options.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
+            options.DisableMemPattern();
+            const OrtApi& ortApi = Ort::GetApi();
+            const OrtDmlApi* dmlApi = nullptr;
+            Ort::ThrowOnError(ortApi.GetExecutionProviderApi(
+                "DML", ORT_API_VERSION, reinterpret_cast<const void**>(&dmlApi)));
+            if (!dmlApi) throw std::runtime_error("ONNX Runtime DirectML provider is unavailable.");
+            Ort::ThrowOnError(dmlApi->SessionOptionsAppendExecutionProvider_DML(options, 0));
             session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options);
-            activeProvider_ = "NVIDIA CUDA";
+            activeProvider_ = "DirectML GPU（DirectX 12 / NVIDIA）";
         } catch (const std::exception&) {
             createCpuSession();
-            activeProvider_ = "CPU（CUDA 初始化失敗，已自動回退）";
+            activeProvider_ = "CPU（DirectML 初始化失败，已自动回退）";
         }
 #else
         createCpuSession();
-        activeProvider_ = "CPU（当前构建未包含 CUDA，已自动回退）";
+        activeProvider_ = "CPU（当前构建未包含 DirectML，已自动回退）";
 #endif
     } else {
         createCpuSession();

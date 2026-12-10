@@ -176,21 +176,22 @@ cv::Mat fallbackFruitMask(const cv::Mat& image)
     const int h = image.rows;
     const int w = image.cols;
     const double scale = std::min(1.0, 900.0 / static_cast<double>(std::max(h, w)));
-    cv::Mat small;
-    if (scale < 1.0) cv::resize(image, small, cv::Size(std::max(1, static_cast<int>(w * scale)),
+    cv::Mat scaledImage;
+    if (scale < 1.0) cv::resize(image, scaledImage, cv::Size(std::max(1, static_cast<int>(w * scale)),
                                                         std::max(1, static_cast<int>(h * scale))));
-    else small = image.clone();
-    const int sh = small.rows, sw = small.cols;
+    else scaledImage = image.clone();
+    const int sh = scaledImage.rows, sw = scaledImage.cols;
     cv::Mat gcMask = cv::Mat::zeros(sh, sw, CV_8UC1);
     cv::Rect rect(std::max(1, static_cast<int>(sw * 0.08)),
                   std::max(1, static_cast<int>(sh * 0.08)),
                   std::max(2, static_cast<int>(sw * 0.84)),
                   std::max(2, static_cast<int>(sh * 0.84)));
-    rect &= cv::Rect(0, 0, sw, sh);
+    rect = rect & cv::Rect(0, 0, sw, sh);
+    if (rect.width < 2 || rect.height < 2) return cv::Mat::zeros(h, w, CV_8UC1);
     cv::Mat bgd = cv::Mat::zeros(1, 65, CV_64F);
     cv::Mat fgd = cv::Mat::zeros(1, 65, CV_64F);
     try {
-        cv::grabCut(small, gcMask, rect, bgd, fgd, 3, cv::GC_INIT_WITH_RECT);
+        cv::grabCut(scaledImage, gcMask, rect, bgd, fgd, 3, cv::GC_INIT_WITH_RECT);
         cv::Mat mask = (gcMask == cv::GC_FGD) | (gcMask == cv::GC_PR_FGD);
         mask.convertTo(mask, CV_8UC1, 255);
         cv::morphologyEx(mask, mask, cv::MORPH_CLOSE, cv::Mat::ones(9, 9, CV_8UC1));

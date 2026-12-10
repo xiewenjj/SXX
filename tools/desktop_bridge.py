@@ -121,7 +121,7 @@ def command_cloud_train(args: argparse.Namespace) -> int:
     )
     client = KaggleCli(credentials)
     def report_status(value: str) -> None:
-        print("云端任务状态：" + value.strip(), flush=True)
+        print(value.strip(), flush=True)
     model_path, digest = client.submit_training_job(
         request=request, dataset_slug=args.dataset_slug, kernel_slug=args.kernel_slug,
         work_dir=Path(args.work_dir).resolve(), output_dir=Path(args.output).resolve(),

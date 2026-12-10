@@ -6,11 +6,14 @@ environment and are never written to command arguments or logs.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -81,14 +84,40 @@ class KaggleCli:
         else:
             env["KAGGLE_KEY"] = self._credentials.key
         if self._runner is None:
+            # Kaggle CLI 2.x uses argparse (not Click). Invoke its official main()
+            # in-process with a temporary argv/environment so the portable app
+            # does not need an external kaggle.exe or expose secrets in argv.
+            previous_argv = sys.argv
+            previous_env = {key: os.environ.get(key) for key in ("KAGGLE_API_TOKEN", "KAGGLE_USERNAME", "KAGGLE_KEY")}
+            capture = io.StringIO()
             try:
-                from click.testing import CliRunner
-                from kaggle.cli import cli
-                result = CliRunner().invoke(cli, args, env=env, catch_exceptions=True)
-                output = result.output or ""
-                return_code = result.exit_code
+                for key in ("KAGGLE_API_TOKEN", "KAGGLE_USERNAME", "KAGGLE_KEY"):
+                    if key in env:
+                        os.environ[key] = env[key]
+                    else:
+                        os.environ.pop(key, None)
+                from kaggle import KaggleApi
+                import kaggle.cli as kaggle_cli
+                client = KaggleApi()
+                client.authenticate()
+                kaggle_cli.api = client
+                sys.argv = ["kaggle", *args]
+                with contextlib.redirect_stdout(capture), contextlib.redirect_stderr(capture):
+                    try:
+                        kaggle_cli.main()
+                        return_code = 0
+                    except SystemExit as exc:
+                        return_code = int(exc.code or 0)
+                output = capture.getvalue()
             except ImportError as exc:
                 raise KaggleError("SXX 云训练组件不完整，缺少 Kaggle API 运行库。") from exc
+            finally:
+                sys.argv = previous_argv
+                for key, value in previous_env.items():
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
         else:
             try:
                 result = self._runner(["kaggle", *args], cwd=str(cwd) if cwd else None, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, check=False)

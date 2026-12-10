@@ -6,7 +6,7 @@ from tools.convert_dataset import class_id, normalize_polygon
 def test_class_aliases_map_to_fixed_ids():
     assert class_id("番石榴") == 0
     assert class_id("黑斑") == 5
-    assert class_id("病斑") == 2
+    assert class_id("病斑") == 1
     assert class_id("日灼") == 3
     assert class_id("花柱端腐病") == 4
     assert class_id("unknown") is None

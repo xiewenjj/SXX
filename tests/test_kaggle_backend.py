@@ -171,3 +171,36 @@ def test_current_api_token_is_passed_only_in_environment():
     assert "new-api-token" not in " ".join(captured["args"])
     assert captured["env"]["KAGGLE_API_TOKEN"] == "new-api-token"
     assert "KAGGLE_KEY" not in captured["env"]
+
+
+def test_custom_weights_are_staged_and_referenced(tmp_path: Path):
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    (dataset / "data.yaml").write_text("train: images/train\\nval: images/val\\n", encoding="utf-8")
+    weight = tmp_path / "custom.pt"
+    weight.write_bytes(b"weight")
+
+    class Result:
+        returncode = 0
+        stdout = "ok"
+
+    captured = {}
+
+    def runner(args, **kwargs):
+        stage = Path(args[args.index("-p") + 1])
+        captured["weight_present"] = (stage / "sxx_initial_weights.pt").is_file()
+        return Result()
+
+    cli = KaggleCli(KaggleCredentials("test-user", "token"), runner=runner)
+    cli.create_private_dataset(
+        dataset, "test-user/sxx-dataset", "SXX private dataset", weights=weight
+    )
+    assert captured["weight_present"] is True
+
+    request = TrainingRequest(dataset_dir=dataset, weights=str(weight))
+    kernel = tmp_path / "kernel"
+    cli.create_training_kernel(request, "test-user/sxx-dataset", "test-user/sxx-job", kernel)
+    script = (kernel / "train.py").read_text(encoding="utf-8")
+    assert "/kaggle/input/sxx-dataset/sxx_initial_weights.pt" in script
+    metadata = json.loads((kernel / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert metadata["kernel_type"] == "script"

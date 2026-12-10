@@ -13,9 +13,9 @@
 | 图像采集与数据集构建 | 支持 USB 摄像头实时预览与拍照导入、图片/文件夹导入、采集规范、VOC/COCO 转 YOLO-Seg 工具 |
 | 图像降噪、色彩校正、反光抑制 | OpenCV 灰度世界轻量色彩校正、双边滤波、LAB-CLAHE、HSV 饱和度增强、高亮反光区域修复；反光抑制可选 |
 | 随机翻转、缩放、亮度扰动 | 训练参数启用水平/垂直翻转、尺度扰动、HSV 亮度/色彩增强 |
-| YOLOv8-Seg 实例分割 | 使用 YOLOv8n-Seg 预训练权重微调，类别包括果体与五种缺陷 |
+| YOLOv8-Seg 实例分割 | 使用 YOLOv8n-Seg 预训练权重微调，类别包括果体与四种缺陷 |
 | 果实区域提取 | `guava` 实例掩码；模型未给出果体时提供传统轮廓兜底并显示警告 |
-| 五类表皮缺陷识别与像素级分割 | 黑斑、病斑、疮痂病、日烧、花柱端腐病分割掩码 |
+| 四类表皮缺陷识别与像素级分割 | 病斑、疮痂病、日烧、花柱端腐病分割掩码 |
 | 缺陷面积及占比 | 缺陷掩码裁剪到果体掩码内，统计像素面积和占果体投影面积比例 |
 | 外观品质分级 | 一级完好果、二级轻微缺陷果、三级严重缺陷果；按缺陷占比和类别权重计算 |
 | 图片上传、批量检测、结果可视化 | PySide6 Windows GUI，支持多图和文件夹批量检测，显示原图/预处理/标注/掩码 |
@@ -62,7 +62,6 @@ python -m app.main
 | 2 | `scab` | 疮痂病（独立类别，不合并到病斑） |
 | 3 | `sunburn` | 日烧 |
 | 4 | `blossom_end_rot` | 花柱端腐病 |
-| 5 | `black_spot` | 黑斑 |
 
 推荐目录结构：
 
@@ -85,13 +84,13 @@ datasets/guava/
 class_id x1 y1 x2 y2 x3 y3 ...
 ```
 
-多边形坐标按图像宽高归一化到 0～1。务必为每个果实画一个 `guava` 多边形；对病斑、疮痂病、日烧、花柱端腐病和黑斑分别画出缺陷区域。无缺陷果也应标注果体掩码，并保留空标签文件。
+多边形坐标按图像宽高归一化到 0～1。务必为每个果实画一个 `guava` 多边形；对病斑、疮痂病、日烧、花柱端腐病分别画出缺陷区域。无缺陷果也应标注果体掩码，并保留空标签文件。
 
 数据采集建议覆盖不同光照、摆放角度、果皮干湿状态；采用简易暗箱/遮光罩、固定相机距离和漫射光源，避免自然光变化。训练/验证/测试集建议按**果实个体或采集批次**划分，不要将同一颗果实的相邻照片同时放进训练集和测试集，以免评估结果虚高。
 
 更多标注细节见 [`docs/数据集制作与训练.md`](docs/数据集制作与训练.md)。
 
-## 四、LabelMe / VOC / COCO 数据集转换\n\n### LabelMe JSON（本项目数据集）\n\n软件主界面点击“生成训练数据集”，添加一个或多个已解压的原始标注文件夹，选择输出目录，设置验证集和测试集比例后点击生成。程序递归扫描 JSON，按同目录文件名匹配图片；JSON 中 imagePath 指向旧目录时，会尝试按文件名在 JSON 同目录恢复匹配。保留 polygon 顶点并归一化，不把标注转换为矩形框。\n\n类别映射固定为：`fruit`、`Healthy` → `guava`；`anthracnose` → `disease_spot`；`Scab` → `scab`（单独类别）；`sunburn` → `sunburn`；`Styler end root` → `blossom_end_rot`；`black spot` / `black_spot` → `black_spot`。生成 `images/`、`labels/`、`data.yaml` 和 `conversion_report.json`。也可命令行执行：\n\n```powershell\npython tools/convert_labelme.py --sources D:\\guava\\annotations --output datasets\\guava --val-ratio 0.2 --test-ratio 0.1\n```\n\n请先解压 ZIP，再选择解压后的文件夹。\n\n### VOC / COCO 数据集转换
+## 四、LabelMe / VOC / COCO 数据集转换\n\n### LabelMe JSON（本项目数据集）\n\n软件主界面点击“生成训练数据集”，添加一个或多个已解压的原始标注文件夹，选择输出目录，设置验证集和测试集比例后点击生成。程序递归扫描 JSON，按同目录文件名匹配图片；JSON 中 imagePath 指向旧目录时，会尝试按文件名在 JSON 同目录恢复匹配。保留 polygon 顶点并归一化，不把标注转换为矩形框。\n\n类别映射固定为：`fruit`、`Healthy` → `guava`；`anthracnose` → `disease_spot`；`Scab` → `scab`（单独类别）；`sunburn` → `sunburn`；`Styler end root` → `blossom_end_rot`。生成 `images/`、`labels/`、`data.yaml` 和 `conversion_report.json`。也可命令行执行：\n\n```powershell\npython tools/convert_labelme.py --sources D:\\guava\\annotations --output datasets\\guava --val-ratio 0.2 --test-ratio 0.1\n```\n\n请先解压 ZIP，再选择解压后的文件夹。\n\n### VOC / COCO 数据集转换
 
 ### COCO 实例分割 JSON
 
@@ -125,7 +124,7 @@ python tools/train_model.py --data datasets/guava/data.yaml --weights yolov8n-se
 
 ## 六、检测结果与品质分级
 
-对每张图片，模型先获取果体实例掩码，再将五类缺陷掩码限制在果体区域内。对同类掩码取并集；不同缺陷类发生重叠时，按预测置信度优先分配像素，避免同一像素重复计入缺陷面积。
+对每张图片，模型先获取果体实例掩码，再将四类缺陷掩码限制在果体区域内。对同类掩码取并集；不同缺陷类发生重叠时，按预测置信度优先分配像素，避免同一像素重复计入缺陷面积。
 
 - 果体像素面积：`A_fruit`
 - 缺陷像素面积：`A_defect = Σ A_class`

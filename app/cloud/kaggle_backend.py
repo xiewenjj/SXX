@@ -185,6 +185,9 @@ class KaggleCli:
         )
         weight_source = f"/kaggle/input/{dataset_slug.split('/')[-1]}/sxx_initial_weights.pt" if Path(request.weights).expanduser().is_file() else request.weights
         script = f'''from pathlib import Path
+import subprocess
+import sys
+subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "ultralytics>=8.3,<9", "pyyaml"])
 import yaml
 from ultralytics import YOLO
 

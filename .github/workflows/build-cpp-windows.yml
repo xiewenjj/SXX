@@ -47,9 +47,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .vcpkg-binary-cache
-          key: windows-vcpkg-opencv4-photo-${{ hashFiles('cpp_app/CMakeLists.txt') }}
+          key: windows-vcpkg-opencv4-${{ hashFiles('cpp_app/CMakeLists.txt') }}
           restore-keys: |
-            windows-vcpkg-opencv4-photo-
+            windows-vcpkg-opencv4-
 
       - name: Install OpenCV through vcpkg
         shell: pwsh
@@ -60,7 +60,7 @@ jobs:
           if (-not $vcpkgRoot) { throw "VCPKG root is not available on this runner." }
           New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\.vcpkg-binary-cache" | Out-Null
           $env:VCPKG_BINARY_SOURCES = "clear;files,$env:GITHUB_WORKSPACE\.vcpkg-binary-cache,readwrite"
-          & "$vcpkgRoot/vcpkg.exe" install "opencv4[core,dnn,photo]:x64-windows"
+          & "$vcpkgRoot/vcpkg.exe" install "opencv4[core,dnn]:x64-windows"
           if ($LASTEXITCODE -ne 0) { throw "vcpkg OpenCV installation failed." }
           "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
 

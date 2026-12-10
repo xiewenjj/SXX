@@ -36,4 +36,6 @@ jobs:
       - name: Run guava core and cloud regression tests
         run: |
           python -m pytest -q tests/test_kaggle_backend.py tests/test_engine.py tests/test_guava_feature_contract.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/desktop_bridge.py cloud-train --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -32,10 +32,13 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 
       - name: Install application dependencies
-        run: python -m pip install -r requirements.txt pytest pyinstaller
+        run: python -m pip install -r requirements.txt pytest pyinstaller ruff
 
       - name: Run unit tests
         run: python -m pytest -q
+
+      - name: Static check for undefined names
+        run: python -m ruff check app tools tests --select F821
 
       - name: Verify CUDA-enabled PyTorch package
         run: python -c "import torch; print('PyTorch:', torch.__version__, 'CUDA build:', torch.version.cuda); assert torch.version.cuda is not None, 'CUDA-enabled PyTorch wheel was not installed'"
@@ -66,6 +69,20 @@ jobs:
           python -c "import app.ui.dialogs, app.ui.dataset_dialog, app.ui.camera_dialog, app.ui.workers; print('UI imports OK in build environment')"
           python -c "import ast,pathlib; ast.parse(pathlib.Path('launcher.py').read_text(encoding='utf-8')); print('Launcher import syntax OK')"
           Compress-Archive -Path "dist/GuavaDefectInspector/*" -DestinationPath "GuavaDefectInspector-Windows-x64.zip" -Force
+
+      - name: Smoke-test the packaged Windows application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $exe = (Resolve-Path "dist/GuavaDefectInspector/GuavaDefectInspector.exe").Path
+          $process = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -PassThru
+          if (-not $process.WaitForExit(90000)) {
+            $process.Kill()
+            throw "Packaged application startup smoke-test timed out after 90 seconds."
+          }
+          if ($process.ExitCode -ne 0) { throw "Packaged application smoke-test failed with exit code $($process.ExitCode)." }
+          Write-Host "Packaged GUI startup smoke-test passed."
 
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@v7
@@ -112,7 +129,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v1.0.0]'))
         uses: softprops/action-gh-release@v2
         env:
-          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && 'v1.0.0' || github.ref_name }}
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
@@ -120,5 +137,5 @@ jobs:
           generate_release_notes: true
           body: |
             Windows x64 full build. The ZIP archive is split into numbered parts because GitHub Release assets have a per-file size limit.
-            Download every .part file, place them in the same folder, then run:
-            `copy /b GuavaDefectInspector-Windows-x64.zip.part001+GuavaDefectInspector-Windows-x64.zip.part002 GuavaDefectInspector-Windows-x64.zip`
+            Download every .part file into the same folder, open PowerShell there, and run:
+            `$out=[IO.File]::Create('GuavaDefectInspector-Windows-x64.zip'); Get-ChildItem 'GuavaDefectInspector-Windows-x64.zip.part*' | Sort-Object Name | ForEach-Object { $in=[IO.File]::OpenRead($_.FullName); $in.CopyTo($out); $in.Dispose() }; $out.Dispose()`

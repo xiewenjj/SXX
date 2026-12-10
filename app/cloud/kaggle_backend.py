@@ -138,7 +138,7 @@ class KaggleCli:
             "title": "SXX Guava YOLOv8-Seg Training",
             "code_file": "train.py",
             "language": "python",
-            "kernel_type": "notebook",
+            "kernel_type": "script",
             "is_private": True,
             "enable_gpu": True,
             "enable_internet": True,
@@ -214,6 +214,8 @@ def safe_dataset_copy(source: Path, destination: Path) -> Path:
         raise KaggleError(f"数据集目录不存在：{src}")
     if dst == src or src in dst.parents:
         raise KaggleError("上传暂存目录不能位于原始数据集目录内部。")
+    if any(item.is_symlink() for item in src.rglob("*")):
+        raise KaggleError("原始数据集中存在符号链接，已停止上传以防止读取目录外文件。")
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(src, dst, symlinks=False, ignore=shutil.ignore_patterns(

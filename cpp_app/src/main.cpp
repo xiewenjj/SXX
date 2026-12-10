@@ -161,7 +161,7 @@ private:
         suppressHighlights_ = new QCheckBox(QStringLiteral("抑制高光"));
         provider_ = new QComboBox();
         provider_->addItem(QStringLiteral("CPU 推理"), QStringLiteral("cpu"));
-        provider_->addItem(QStringLiteral("NVIDIA GPU（CUDA）"), QStringLiteral("cuda"));
+        provider_->addItem(QStringLiteral("NVIDIA GPU（DirectML）"), QStringLiteral("dml"));
         const QList<QWidget*> toolbarControls = {addFiles, addFolder, loadModel, detect,
             cameraToggle, capture, report, confidence_, iou_, preprocess_,
             colorCorrection_, suppressHighlights_, provider_};
@@ -308,8 +308,8 @@ private:
             modelPath_, QStringLiteral("ONNX 模型 (*.onnx)"));
         if (path.isEmpty()) return;
         try {
-            const auto provider = provider_->currentData().toString() == "cuda"
-                ? OnnxSession::Provider::Cuda : OnnxSession::Provider::Cpu;
+            const auto provider = provider_->currentData().toString() == "dml"
+                ? OnnxSession::Provider::DirectML : OnnxSession::Provider::Cpu;
             auto candidate = std::make_unique<OnnxSession>();
             candidate->load(path.toStdWString(), provider);
             session_ = std::move(candidate);

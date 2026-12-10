@@ -1,0 +1,29 @@
+name: SXX cloud adapter tests
+on:
+  push:
+    branches: ["rewrite/**"]
+    paths:
+      - "app/cloud/**"
+      - "tests/test_kaggle_backend.py"
+      - ".github/workflows/cloud-adapter-tests.yml"
+  pull_request:
+    paths:
+      - "app/cloud/**"
+      - "tests/test_kaggle_backend.py"
+      - ".github/workflows/cloud-adapter-tests.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: python -m pip install --disable-pip-version-check pytest pyyaml
+      - name: Run cloud adapter tests
+        run: python -m pytest -q tests/test_kaggle_backend.py

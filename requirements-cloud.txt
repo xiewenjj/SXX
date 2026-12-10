@@ -1,0 +1,4 @@
+# Optional cloud-training control plane dependency.
+# This package is used by the SXX cloud adapter; PyTorch is intentionally not
+# installed in the local application for remote GPU training.
+kaggle>=1.6,<2

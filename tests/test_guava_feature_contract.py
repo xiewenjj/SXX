@@ -7,6 +7,8 @@ import numpy as np
 from app.core.engine import canonical_class
 from app.core.evaluation import CLASS_ORDER, _truth_masks
 from tools.convert_labelme import CLASS_NAMES, convert_labelme
+from tools.convert_dataset import CLASS_NAMES as OTHER_CLASS_NAMES, class_id
+from app.core.baselines import CLASS_NAMES as BASELINE_CLASS_NAMES
 
 
 def _shape(label, x0):
@@ -24,6 +26,11 @@ def test_guava_class_contract_keeps_healthy_and_scab_separate():
         "guava", "disease_spot", "scab", "sunburn", "blossom_end_rot"
     ]
     assert CLASS_NAMES[5] == "black_spot"
+    assert OTHER_CLASS_NAMES == CLASS_NAMES
+    assert BASELINE_CLASS_NAMES == CLASS_NAMES
+    assert class_id("Healthy") == 0
+    assert class_id("Scab") == 2
+    assert class_id("black spot") == 5
     assert canonical_class("Healthy") == "guava"
     assert canonical_class("fruit") == "guava"
     assert canonical_class("Scab") == "scab"

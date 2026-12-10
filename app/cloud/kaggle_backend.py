@@ -238,6 +238,8 @@ print("SXX_BEST_MODEL=" + str(best))
         work_dir: Path, output_dir: Path, on_update: Callable[[str], None] | None = None,
     ) -> tuple[Path, str]:
         source = request.validate()
+        work_dir = work_dir.resolve()
+        work_dir.mkdir(parents=True, exist_ok=True)
         custom_weights = Path(request.weights).expanduser()
         if not custom_weights.is_file():
             custom_weights = None

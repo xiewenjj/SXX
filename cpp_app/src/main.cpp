@@ -695,6 +695,11 @@ private:
             const QString token = QInputDialog::getText(this, QStringLiteral("Kaggle API Token"),
                 QStringLiteral("输入 Kaggle API Token。仅本次任务使用，不会写入软件目录。"), QLineEdit::Password, QString(), &ok);
             if (!ok || token.isEmpty()) return;
+            const auto uploadConsent = QMessageBox::question(
+                this, QStringLiteral("确认上传训练数据"),
+                QStringLiteral("即将把所选 data.yaml 对应的数据集上传到你的 Kaggle 私有数据集，并在 Kaggle GPU 环境中训练。\\n\\n请确认数据集不含不应上传的个人信息或保密资料。此操作不会自动启用付费计算资源。是否继续？"),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (uploadConsent != QMessageBox::Yes) return;
             QString slugUser = username;
             slugUser.replace(QRegularExpression(QStringLiteral("[^a-z0-9_-]")), QStringLiteral("-"));
             const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMddhhmmss"));

@@ -12,6 +12,21 @@ def test_class_aliases_map_to_fixed_ids():
     assert class_id("unknown") is None
 
 
+def test_labelme_aliases_cover_all_six_guava_classes():
+    from tools.convert_labelme import canonical
+
+    assert canonical("Healthy") == "guava"
+    assert canonical("病斑") == "disease_spot"
+    assert canonical("disease_spot") == "disease_spot"
+    assert canonical("Scab") == "scab"
+    assert canonical("疮痂病") == "scab"
+    assert canonical("日灼") == "sunburn"
+    assert canonical("blossom_end_rot") == "blossom_end_rot"
+    assert canonical("花柱端腐病") == "blossom_end_rot"
+    assert canonical("black_spot") == "black_spot"
+    assert canonical("黑斑") == "black_spot"
+
+
 def test_polygon_coordinates_are_normalized():
     result = normalize_polygon([(10, 20), (110, 20), (110, 70)], 100, 50)
     assert result == [0.1, 0.4, 1.0, 0.4, 1.0, 1.0]

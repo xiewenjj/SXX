@@ -239,6 +239,9 @@ print("SXX_BEST_MODEL=" + str(best))
     def status(self, kernel_slug: str) -> str:
         return self._run(["kernels", "status", kernel_slug], timeout=90)
 
+    def logs(self, kernel_slug: str) -> str:
+        return self._run(["kernels", "logs", kernel_slug], timeout=90)
+
     def wait_for_completion(
         self, kernel_slug: str, timeout_seconds: int = 24 * 60 * 60,
         poll_interval: int = 30, on_update: Callable[[str], None] | None = None,
@@ -248,6 +251,7 @@ print("SXX_BEST_MODEL=" + str(best))
         started = time.monotonic()
         terminal_success = ("COMPLETE", "COMPLETED", "SUCCEEDED")
         terminal_failure = ("ERROR", "FAILED", "CANCELLED", "CANCELED")
+        previous_logs = ""
         while True:
             current = self.status(kernel_slug)
             upper = current.upper()
@@ -257,6 +261,17 @@ print("SXX_BEST_MODEL=" + str(best))
                 return current
             if any(state in upper for state in terminal_failure):
                 raise KaggleError("Kaggle 训练任务未成功结束：" + current[-1500:])
+            if on_update:
+                try:
+                    current_logs = self.logs(kernel_slug)
+                    if current_logs:
+                        delta = current_logs[len(previous_logs):] if current_logs.startswith(previous_logs) else current_logs
+                        if delta:
+                            on_update(delta)
+                        previous_logs = current_logs
+                except KaggleError:
+                    # Logs can be unavailable briefly while the kernel is starting.
+                    pass
             if time.monotonic() - started >= timeout_seconds:
                 raise KaggleError("等待 Kaggle 训练超时；任务状态仍可在 Kaggle Notebook 页面查看。")
             time.sleep(poll_interval)

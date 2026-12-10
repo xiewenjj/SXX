@@ -12,8 +12,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import time
-import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping
@@ -58,6 +56,8 @@ class TrainingRequest:
             raise KaggleError("batch 只能为 -1 或正整数。")
         if self.workers < 0 or self.patience < 0:
             raise KaggleError("workers 和 patience 不能为负数。")
+        if not self.private:
+            raise KaggleError("SXX 目前只允许创建私有训练数据集，禁止自动公开用户图片。")
         return root
 
 
@@ -105,20 +105,26 @@ class KaggleCli:
     def verify(self) -> str:
         return self._run(["config", "view"], timeout=60)
 
-    def create_private_dataset(self, dataset_dir: Path, slug: str, title: str) -> str:
-        root = dataset_dir.resolve()
-        if not root.is_dir():
-            raise KaggleError(f"数据集目录不存在：{root}")
-        metadata = {
-            "title": title,
-            "id": slug,
-            "licenses": [{"name": "CC0-1.0"}],
-            "isPrivate": True,
-        }
-        (root / "dataset-metadata.json").write_text(
-            json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        return self._run(["datasets", "create", "-p", str(root), "-r", "zip"], timeout=7200)
+    def create_private_dataset(self, dataset_dir: Path, slug: str, title: str, staging_parent: Path | None = None) -> str:
+        source = dataset_dir.resolve()
+        if not source.is_dir():
+            raise KaggleError(f"数据集目录不存在：{source}")
+        if not re.fullmatch(r"[a-z0-9-]+/[a-z0-9-]{3,50}", slug):
+            raise KaggleError("Kaggle 数据集标识格式应为 username/dataset-slug。")
+        if not 6 <= len(title) <= 50:
+            raise KaggleError("Kaggle 数据集标题长度必须为 6～50 个字符。")
+        # Never mutate the user's original dataset.
+        with tempfile.TemporaryDirectory(prefix="sxx-kaggle-upload-", dir=str(staging_parent.resolve()) if staging_parent else None) as temp:
+            root = safe_dataset_copy(source, Path(temp) / "dataset")
+            metadata = {
+                "title": title,
+                "id": slug,
+                "licenses": [{"name": "other"}],
+                "description": "Private SXX training dataset. The uploader retains all rights to the source images and annotations; no additional license is granted.",
+            }
+            (root / "dataset-metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+            # Kaggle dataset creation is private by default; never pass --public.
+            return self._run(["datasets", "create", "-p", str(root)], timeout=7200)
 
     def create_training_kernel(
         self, request: TrainingRequest, dataset_slug: str, kernel_slug: str,

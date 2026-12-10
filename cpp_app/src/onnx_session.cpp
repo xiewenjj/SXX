@@ -9,6 +9,7 @@
 #include <cctype>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/dnn.hpp>
+#include <opencv2/photo.hpp>
 
 #ifdef GUAVA_ENABLE_CUDA
 #include <cuda_provider_factory.h>

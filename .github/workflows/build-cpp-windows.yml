@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build-cpp-windows:
     runs-on: windows-latest
-    timeout-minutes: 50
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,6 +41,16 @@ jobs:
           arch: win64_msvc2022_64
           cache: true
 
+      # vcpkg compiles OpenCV from source on a cold runner; cache its binary packages
+      # so subsequent builds restore them instead of spending ~45 minutes rebuilding.
+      - name: Cache vcpkg binary packages
+        uses: actions/cache@v4
+        with:
+          path: .vcpkg-binary-cache
+          key: windows-vcpkg-opencv4-photo-${{ hashFiles('cpp_app/CMakeLists.txt') }}
+          restore-keys: |
+            windows-vcpkg-opencv4-photo-
+
       - name: Install OpenCV through vcpkg
         shell: pwsh
         run: |
@@ -48,7 +58,9 @@ jobs:
           $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT
           if (-not $vcpkgRoot) { $vcpkgRoot = $env:VCPKG_ROOT }
           if (-not $vcpkgRoot) { throw "VCPKG root is not available on this runner." }
-          & "$vcpkgRoot/vcpkg.exe" install "opencv4[core,dnn]:x64-windows"
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\.vcpkg-binary-cache" | Out-Null
+          $env:VCPKG_BINARY_SOURCES = "clear;files,$env:GITHUB_WORKSPACE\.vcpkg-binary-cache,readwrite"
+          & "$vcpkgRoot/vcpkg.exe" install "opencv4[core,dnn,photo]:x64-windows"
           if ($LASTEXITCODE -ne 0) { throw "vcpkg OpenCV installation failed." }
           "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
 
@@ -67,12 +79,10 @@ jobs:
         run: cmake -S cpp_app -B build/cpp -A x64 -DONNXRUNTIME_ROOT="$env:ONNXRUNTIME_ROOT" -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 
       - name: Build C++ application
-        run: cmake --build build/cpp --config Release
+        run: cmake --build build/cpp --config Release --parallel 4
 
       - name: Verify executable
         shell: pwsh
         run: |
           $exe = "build/cpp/Release/GuavaDefectInspectorCpp.exe"
           if (!(Test-Path $exe)) { throw "C++ executable was not generated: $exe" }
-
-# Rebuild after switching the repository to public.

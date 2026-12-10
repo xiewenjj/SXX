@@ -109,17 +109,21 @@ class KaggleCli:
     def verify(self) -> str:
         return self._run(["kernels", "list", "--mine", "--page-size", "1"], timeout=60)
 
-    def create_private_dataset(self, dataset_dir: Path, slug: str, title: str, staging_parent: Path | None = None) -> str:
+    def create_private_dataset(self, dataset_dir: Path, slug: str, title: str, staging_parent: Path | None = None, weights: Path | None = None) -> str:
         source = dataset_dir.resolve()
         if not source.is_dir():
             raise KaggleError(f"数据集目录不存在：{source}")
-        if not re.fullmatch(r"[a-z0-9-]+/[a-z0-9-]{3,50}", slug):
+        if not re.fullmatch(r"[a-z0-9_-]+/[a-z0-9-]{3,50}", slug):
             raise KaggleError("Kaggle 数据集标识格式应为 username/dataset-slug。")
         if not 6 <= len(title) <= 50:
             raise KaggleError("Kaggle 数据集标题长度必须为 6～50 个字符。")
-        # Never mutate the user's original dataset.
         with tempfile.TemporaryDirectory(prefix="sxx-kaggle-upload-", dir=str(staging_parent.resolve()) if staging_parent else None) as temp:
             root = safe_dataset_copy(source, Path(temp) / "dataset")
+            if weights is not None:
+                weight_file = weights.expanduser().resolve()
+                if not weight_file.is_file():
+                    raise KaggleError(f"指定的预训练权重不存在：{weight_file}")
+                shutil.copy2(weight_file, root / "sxx_initial_weights.pt")
             metadata = {
                 "title": title,
                 "id": slug,
@@ -127,7 +131,6 @@ class KaggleCli:
                 "description": "Private SXX training dataset. The uploader retains all rights to the source images and annotations; no additional license is granted.",
             }
             (root / "dataset-metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
-            # Kaggle dataset creation is private by default; never pass --public.
             return self._run(["datasets", "create", "-p", str(root)], timeout=7200)
 
     def create_training_kernel(

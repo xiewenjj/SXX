@@ -154,6 +154,7 @@ class KaggleCli:
         (work / "kernel-metadata.json").write_text(
             json.dumps(metadata, indent=2), encoding="utf-8"
         )
+        weight_source = f"/kaggle/input/{dataset_slug.split('/')[-1]}/sxx_initial_weights.pt" if Path(request.weights).expanduser().is_file() else request.weights
         script = f'''from pathlib import Path
 import yaml
 from ultralytics import YOLO
@@ -169,7 +170,7 @@ for key in ("train", "val", "test"):
         data[key] = str(root / value)
 portable_yaml = Path("/kaggle/working/data.yaml")
 portable_yaml.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-model = YOLO({request.weights!r})
+model = YOLO({weight_source!r})
 model.train(
     data=str(portable_yaml),
     epochs={request.epochs},

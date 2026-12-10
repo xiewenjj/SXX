@@ -88,3 +88,33 @@ def test_safe_dataset_copy_excludes_generated_output(tmp_path: Path):
     assert (target / "data.yaml").is_file()
     assert (target / "image.jpg").is_file()
     assert not (target / "runs").exists()
+
+
+def test_private_dataset_upload_does_not_modify_source(tmp_path: Path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "data.yaml").write_text("train: images/train\\nval: images/val\\n", encoding="utf-8")
+    captured = {}
+
+    class Result:
+        returncode = 0
+        stdout = "created"
+
+    def runner(args, **kwargs):
+        captured["args"] = args
+        staging = Path(args[args.index("-p") + 1])
+        metadata = json.loads((staging / "dataset-metadata.json").read_text(encoding="utf-8"))
+        captured["metadata"] = metadata
+        return Result()
+
+    cli = KaggleCli(KaggleCredentials("test-user", "token"), runner=runner)
+    assert cli.create_private_dataset(source, "test-user/sxx-data", "SXX private data") == "created"
+    assert not (source / "dataset-metadata.json").exists()
+    assert captured["metadata"]["licenses"] == [{"name": "other"}]
+    assert "--public" not in captured["args"]
+
+
+def test_public_training_dataset_is_rejected(tmp_path: Path):
+    (tmp_path / "data.yaml").write_text("train: images/train\\n", encoding="utf-8")
+    with pytest.raises(KaggleError):
+        TrainingRequest(dataset_dir=tmp_path, private=False).validate()

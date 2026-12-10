@@ -194,12 +194,24 @@ from ultralytics import YOLO
 root = Path("/kaggle/input/{dataset_slug.split("/")[-1]}")
 data_file = root / {request.data_yaml!r}
 data = yaml.safe_load(data_file.read_text(encoding="utf-8"))
-# Rebase relative dataset paths to Kaggle's read-only input mount.
+# Rebase relative and Windows-absolute image paths to Kaggle's read-only input mount.
 data["path"] = str(root)
+def rebase_dataset_path(value):
+    if isinstance(value, list):
+        return [rebase_dataset_path(item) for item in value]
+    if not isinstance(value, str):
+        return value
+    normalized = value.replace("\\\\", "/")
+    if "/images/" in normalized:
+        normalized = "images/" + normalized.split("/images/", 1)[1]
+    if normalized.startswith("images/"):
+        return str(root / normalized)
+    if Path(normalized).is_absolute():
+        raise RuntimeError("无法将数据集绝对路径映射到云端输入目录：" + value)
+    return str(root / normalized)
 for key in ("train", "val", "test"):
-    value = data.get(key)
-    if isinstance(value, str) and not Path(value).is_absolute():
-        data[key] = str(root / value)
+    if data.get(key):
+        data[key] = rebase_dataset_path(data[key])
 portable_yaml = Path("/kaggle/working/data.yaml")
 portable_yaml.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 model = YOLO({weight_source!r})

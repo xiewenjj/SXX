@@ -3,6 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import yaml
 
 from app.core.engine import canonical_class
 from app.core.evaluation import CLASS_ORDER, _truth_masks
@@ -28,6 +29,8 @@ def test_guava_class_contract_keeps_healthy_and_scab_separate():
     assert CLASS_NAMES[5] == "black_spot"
     assert OTHER_CLASS_NAMES == CLASS_NAMES
     assert BASELINE_CLASS_NAMES == CLASS_NAMES
+    config = yaml.safe_load(Path("configs/guava_seg.yaml").read_text(encoding="utf-8"))
+    assert [config["names"][index] for index in range(6)] == CLASS_NAMES
     assert class_id("Healthy") == 0
     assert class_id("Scab") == 2
     assert class_id("black spot") == 5

@@ -74,3 +74,5 @@ jobs:
         run: |
           $exe = "build/cpp/Release/GuavaDefectInspectorCpp.exe"
           if (!(Test-Path $exe)) { throw "C++ executable was not generated: $exe" }
+
+# Rebuild after switching the repository to public.

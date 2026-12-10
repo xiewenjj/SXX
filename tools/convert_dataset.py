@@ -7,14 +7,15 @@ import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-# IDs match the user's current five-class data.yaml exactly.
-CLASS_NAMES = ["guava", "disease_spot", "scab", "sunburn", "blossom_end_rot"]
+# Six-class contract shared by every converter, trainer and evaluator.
+CLASS_NAMES = ["guava", "disease_spot", "scab", "sunburn", "blossom_end_rot", "black_spot"]
 ALIASES = {
     "guava": {"guava", "fruit", "healthy", "番石榴", "果实", "水果"},
     "disease_spot": {"disease_spot", "disease spot", "lesion", "anthracnose", "病斑", "病害斑"},
     "scab": {"scab", "疮痂", "疮痂病"},
     "sunburn": {"sunburn", "sun burn", "日烧", "日灼"},
     "blossom_end_rot": {"blossom_end_rot", "blossom end rot", "blossom-end rot", "styler end root", "styler_end_root", "stylar end rot", "stylar_end_rot", "花柱端腐病", "蒂腐"},
+    "black_spot": {"black_spot", "black spot", "blackspot", "黑斑"},
 }
 IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"]
 

@@ -21,7 +21,7 @@ on:
       - ".github/workflows/build-lite-windows.yml"
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: sxx-lite-windows-${{ github.ref }}
   cancel-in-progress: true
@@ -171,3 +171,23 @@ jobs:
             package-size-report.txt
           if-no-files-found: error
           retention-days: 30
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.0
+          name: SXX v0.2.0
+          target_commitish: ${{ github.sha }}
+          body: |
+            SXX lightweight Windows x64 release.
+
+            - CPU YOLOv8-Seg training retained locally.
+            - Kaggle GPU training integration.
+            - ONNX Runtime DirectML inference with CPU fallback.
+            - Original Python workbench retained as compatibility entry.
+            - Six guava classes retained; Scab remains independent.
+            - Installed application directory is checked against the 1 GiB limit during build.
+          files: |
+            SXX-Windows-x64.zip
+            package-size-report.txt
+          fail_on_unmatched_files: true
+          make_latest: true

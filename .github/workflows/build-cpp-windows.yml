@@ -51,7 +51,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
-          python -m pip install -r requirements.txt pyinstaller pytest
+          python -m pip install -r requirements.txt -r requirements-cloud.txt pyinstaller pytest
       - name: Verify Python feature modules
         shell: pwsh
         run: |
@@ -67,7 +67,7 @@ jobs:
       - name: Package Python tools sidecar
         shell: pwsh
         run: |
-          & $env:SXX_PYTHON_EXE -m PyInstaller --noconfirm --onedir --console --name SXXTools --workpath build/SXXTools --collect-all ultralytics --collect-submodules torch --collect-binaries torch --collect-all cv2 --collect-all PySide6 --collect-all numpy --collect-all yaml --collect-submodules app --collect-submodules tools --exclude-module torch.distributed --exclude-module torch.testing --exclude-module torch._inductor --exclude-module torch.utils.tensorboard --exclude-module numpy.tests --hidden-import app.core.evaluation --hidden-import app.main --hidden-import tools.convert_labelme --paths . tools/desktop_bridge.py
+          & $env:SXX_PYTHON_EXE -m PyInstaller --noconfirm --onedir --console --name SXXTools --workpath build/SXXTools --collect-all ultralytics --collect-all kaggle --collect-all click --collect-submodules torch --collect-binaries torch --collect-all cv2 --collect-all PySide6 --collect-all numpy --collect-all yaml --collect-submodules app --collect-submodules tools --exclude-module torch.distributed --exclude-module torch.testing --exclude-module torch._inductor --exclude-module torch.utils.tensorboard --exclude-module numpy.tests --hidden-import app.core.evaluation --hidden-import app.main --hidden-import tools.convert_labelme --paths . tools/desktop_bridge.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller sidecar build failed." }
           if (!(Test-Path "dist/SXXTools/SXXTools.exe")) { throw "Python tools sidecar was not generated." }
           $torchCuda = Get-ChildItem "dist/SXXTools" -Filter "torch_cuda.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1

@@ -116,3 +116,22 @@ GitHub Actions 必须：
 - 最终 Windows 便携目录 < 1 GiB 的实际构建与体积报告。
 
 **重要：目前没有声称已达到 1 GiB。** 旧构建中的 CUDA PyTorch 和 CUDA 推理依赖仍是主要体积风险。下一阶段必须先用实际 Windows 构建验证新的 GPU 推理运行时方案，再设置“目录达到或超过 1 GiB 就构建失败”的硬门禁。
+
+
+## 本地 NVIDIA GPU 推理的轻量部署调整
+
+为避免将 CUDA Toolkit、cuDNN、cuBLAS 等大型运行时全部塞入安装目录，轻量版优先评估 **ONNX Runtime DirectML Execution Provider** 作为本地 GPU 推理后端：
+
+- DirectML 通过 DirectX 12 使用 NVIDIA GPU，也兼容部分 AMD/Intel GPU；ONNX Runtime 文档列出 NVIDIA Kepler（GTX 600 系列）及更新显卡作为兼容设备。
+- DirectML 要求 Windows 10 版本 1903 或更新版本，以及兼容 DirectX 12 的设备/驱动。
+- 用户仍可选择 CPU 推理；GPU 初始化失败或不兼容时自动回退 CPU。
+- DirectML 与 CUDA 的性能可能不同，必须使用用户实际模型和图片做速度、掩膜、面积及分级回归测试，不能预先承诺性能相同。
+- DirectML 当前处于维护阶段；微软/ONNX Runtime 对较新的 Windows 部署推荐 Windows ML。第一版优先用 DirectML C++ API验证兼容性；后续若 WinML 部署更稳定且体积更合适，再评估替换。
+- 该方案不代表 GPU 训练转为本地；NVIDIA GPU 训练仍走 Kaggle 免费云端，CPU 训练仍保留本地。
+
+参考：
+- ONNX Runtime DirectML 支持设备与要求：https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html
+- ONNX Runtime Windows 部署建议：https://onnxruntime.ai/docs/get-started/with-windows.html
+- DirectML NuGet 包（1.24.4，包页列出的下载大小约 11.88 MB）：https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.DirectML/1.24.4
+
+这是当前优先验证的轻量 GPU 推理路线，只有真实 Windows 构建和模型回归通过后，才会替换旧 CUDA 部署。

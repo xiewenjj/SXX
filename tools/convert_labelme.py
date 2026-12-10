@@ -3,9 +3,10 @@ import argparse, json, random, shutil
 from pathlib import Path
 from collections import Counter
 
-CLASS_NAMES = ["guava", "disease_spot", "scab", "sunburn", "blossom_end_rot"]
+CLASS_NAMES = ["guava", "disease_spot", "scab", "sunburn", "blossom_end_rot", "black_spot"]
 ALIASES = {
  "fruit":"guava", "healthy":"guava", "guava":"guava",
+ "black spot":"black_spot", "blackspot":"black_spot",
  "anthracnose":"disease_spot", "scab":"scab", "sunburn":"sunburn",
  "styler end root":"blossom_end_rot", "stylar end rot":"blossom_end_rot",
  "styler_end_root":"blossom_end_rot", "stylar_end_rot":"blossom_end_rot",

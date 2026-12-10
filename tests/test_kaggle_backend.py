@@ -118,3 +118,34 @@ def test_public_training_dataset_is_rejected(tmp_path: Path):
     (tmp_path / "data.yaml").write_text("train: images/train\\n", encoding="utf-8")
     with pytest.raises(KaggleError):
         TrainingRequest(dataset_dir=tmp_path, private=False).validate()
+
+
+def test_wait_for_completion_reports_completed_status():
+    class Result:
+        returncode = 0
+        stdout = "KernelWorkerStatus.COMPLETE"
+
+    cli = KaggleCli(
+        KaggleCredentials("test-user", "token"),
+        runner=lambda *args, **kwargs: Result(),
+    )
+    seen = []
+    status = cli.wait_for_completion("test-user/sxx-job", on_update=seen.append)
+    assert "COMPLETE" in status
+    assert len(seen) == 1
+
+
+def test_download_requires_best_checkpoint(tmp_path: Path):
+    class Result:
+        returncode = 0
+        stdout = "downloaded"
+
+    def runner(args, **kwargs):
+        target = Path(args[args.index("-p") + 1])
+        target.mkdir(parents=True, exist_ok=True)
+        (target / "results.csv").write_text("epoch,map50\\n", encoding="utf-8")
+        return Result()
+
+    cli = KaggleCli(KaggleCredentials("test-user", "token"), runner=runner)
+    with pytest.raises(KaggleError):
+        cli.download_trained_model("test-user/sxx-job", tmp_path / "output")

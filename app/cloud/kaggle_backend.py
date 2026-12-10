@@ -64,46 +64,40 @@ class TrainingRequest:
 class KaggleCli:
     """Small, testable wrapper around the official Kaggle CLI."""
 
-    def __init__(
-        self,
-        credentials: KaggleCredentials,
-        executable: str = "kaggle",
-        runner: Callable = subprocess.run,
-    ) -> None:
+    def __init__(self, credentials: KaggleCredentials, runner: Callable | None = None) -> None:
         credentials.validate()
         self._credentials = credentials
-        self._executable = executable
         self._runner = runner
 
     def _run(self, args: list[str], *, cwd: Path | None = None, timeout: int = 3600) -> str:
         env = os.environ.copy()
         env["KAGGLE_USERNAME"] = self._credentials.username
         env["KAGGLE_KEY"] = self._credentials.key
-        # The secret is passed only in the child environment, never argv or output.
-        try:
-            result = self._runner(
-                [self._executable, *args],
-                cwd=str(cwd) if cwd else None,
-                env=env,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                timeout=timeout,
-                check=False,
-            )
-        except FileNotFoundError as exc:
-            raise KaggleError("未找到 Kaggle 命令行组件。请使用 SXX 内置组件或修复安装。") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise KaggleError("Kaggle 请求超时，请检查网络后重试。") from exc
-        output = result.stdout or ""
-        if result.returncode != 0:
-            # Never echo possible credential material from third-party CLI output.
+        if self._runner is None:
+            try:
+                from click.testing import CliRunner
+                from kaggle.cli import cli
+                result = CliRunner().invoke(cli, args, env=env, catch_exceptions=True)
+                output = result.output or ""
+                return_code = result.exit_code
+            except ImportError as exc:
+                raise KaggleError("SXX 云训练组件不完整，缺少 Kaggle API 运行库。") from exc
+        else:
+            try:
+                result = self._runner(["kaggle", *args], cwd=str(cwd) if cwd else None, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, check=False)
+            except FileNotFoundError as exc:
+                raise KaggleError("未找到 Kaggle 命令行组件。请检查 SXX 云训练组件。") from exc
+            except subprocess.TimeoutExpired as exc:
+                raise KaggleError("Kaggle 请求超时，请检查网络后重试。") from exc
+            output = result.stdout or ""
+            return_code = result.returncode
+        if return_code != 0:
             safe = re.sub(re.escape(self._credentials.key), "[已隐藏]", output)
-            raise KaggleError(safe[-4000:] or f"Kaggle 命令失败，退出码 {result.returncode}")
+            raise KaggleError(safe[-4000:] or f"Kaggle 命令失败，退出码 {return_code}")
         return output
 
     def verify(self) -> str:
-        return self._run(["config", "view"], timeout=60)
+        return self._run(["kernels", "list", "--mine", "--page-size", "1"], timeout=60)
 
     def create_private_dataset(self, dataset_dir: Path, slug: str, title: str, staging_parent: Path | None = None) -> str:
         source = dataset_dir.resolve()

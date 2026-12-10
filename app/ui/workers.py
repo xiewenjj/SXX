@@ -123,6 +123,8 @@ class TrainingWorker(QThread):
             except RuntimeError:
                 pass
             requested_device = self.device.strip().lower()
+            if requested_device not in ("", "cpu") and not torch.cuda.is_available():
+                raise RuntimeError("当前轻量版本地运行环境不包含 CUDA 训练运行时。请在主界面选择“免费云端 GPU (Kaggle)”进行 NVIDIA GPU 训练，或选择 CPU 本地训练。")
             use_cuda = torch.cuda.is_available() and requested_device != "cpu"
             if use_cuda:
                 train_device = self.device.strip() or "0"

@@ -67,7 +67,7 @@ jobs:
       - name: Package Python tools sidecar
         shell: pwsh
         run: |
-          & $env:SXX_PYTHON_EXE -m PyInstaller --noconfirm --onedir --console --name SXXTools --workpath build/SXXTools --collect-all ultralytics --collect-all torch --collect-all cv2 --collect-all PySide6 --collect-all numpy --collect-all yaml --collect-submodules app --collect-submodules tools --exclude-module torch.distributed --exclude-module torch.testing --exclude-module torch._inductor --exclude-module torch.utils.tensorboard --exclude-module numpy.tests --hidden-import app.core.evaluation --hidden-import app.main --hidden-import tools.convert_labelme --paths . tools/desktop_bridge.py
+          & $env:SXX_PYTHON_EXE -m PyInstaller --noconfirm --onedir --console --name SXXTools --workpath build/SXXTools --collect-all ultralytics --collect-submodules torch --collect-binaries torch --collect-all cv2 --collect-all PySide6 --collect-all numpy --collect-all yaml --collect-submodules app --collect-submodules tools --exclude-module torch.distributed --exclude-module torch.testing --exclude-module torch._inductor --exclude-module torch.utils.tensorboard --exclude-module numpy.tests --hidden-import app.core.evaluation --hidden-import app.main --hidden-import tools.convert_labelme --paths . tools/desktop_bridge.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller sidecar build failed." }
           if (!(Test-Path "dist/SXXTools/SXXTools.exe")) { throw "Python tools sidecar was not generated." }
           $torchCuda = Get-ChildItem "dist/SXXTools" -Filter "torch_cuda.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -183,6 +183,43 @@ jobs:
             }
           }
           Write-Host "Runtime smoke tests passed: GUI startup and Python CLI command entry points."
+          # Measure the actual installed directory, not the compressed ZIP.
+          $allFiles = @(Get-ChildItem $out -File -Recurse -Force)
+          $totalBytes = [int64](($allFiles | Measure-Object -Property Length -Sum).Sum)
+          $reportPath = Join-Path $env:GITHUB_WORKSPACE "package-size-report.txt"
+          $lines = [System.Collections.Generic.List[string]]::new()
+          $lines.Add("SXX installed directory size")
+          $lines.Add(("Total bytes: {0}" -f $totalBytes))
+          $lines.Add(("Total MiB: {0:N2}" -f ($totalBytes / 1MB)))
+          $lines.Add(("Under 1 GiB: {0}" -f ($totalBytes -lt 1GB)))
+          $lines.Add("")
+          $lines.Add("Top-level usage:")
+          foreach ($item in (Get-ChildItem $out -Force | Sort-Object Name)) {
+            if ($item.PSIsContainer) { $items = @(Get-ChildItem $item.FullName -File -Recurse -Force) } else { $items = @($item) }
+            $bytes = [int64](($items | Measure-Object -Property Length -Sum).Sum)
+            $lines.Add(("{0}{1}{2:N2} MiB" -f $item.Name, [char]9, ($bytes / 1MB)))
+          }
+          $lines.Add("")
+          $lines.Add("Largest 40 files:")
+          foreach ($file in ($allFiles | Sort-Object Length -Descending | Select-Object -First 40)) {
+            $relative = $file.FullName.Substring($out.Length).TrimStart([char]92,[char]47)
+            $lines.Add(("{0:N2} MiB{1}{2}" -f ($file.Length / 1MB), [char]9, $relative))
+          }
+          $lines.Add("")
+          $lines.Add("Duplicate DLL names (SHA256 and locations):")
+          $dllGroups = $allFiles | Where-Object { $_.Extension -ieq ".dll" } | Group-Object { $_.Name.ToLowerInvariant() } | Where-Object { $_.Count -gt 1 }
+          foreach ($group in $dllGroups) {
+            $lines.Add(("DLL: {0}" -f $group.Name))
+            foreach ($dll in $group.Group) {
+              $hash = (Get-FileHash $dll.FullName -Algorithm SHA256).Hash
+              $relative = $dll.FullName.Substring($out.Length).TrimStart([char]92,[char]47)
+              $lines.Add(("  {0}{1}{2}" -f $hash, [char]9, $relative))
+            }
+          }
+          $lines | Set-Content -Path $reportPath -Encoding UTF8
+          $lines | ForEach-Object { Write-Host $_ }
+          Write-Host ("SXX_INSTALLED_DIRECTORY_BYTES={0}" -f $totalBytes)
+          if ($totalBytes -ge 1GB) { Write-Warning "Installed directory exceeds the 1 GiB target. Review package-size-report.txt before removing dependencies." }
           Compress-Archive -Path $out -DestinationPath (Join-Path $env:GITHUB_WORKSPACE "SXX-Windows-x64.zip") -Force
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@v4

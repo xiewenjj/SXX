@@ -18,7 +18,7 @@
 #include <wrl/client.h>
 #endif
 #ifdef GUAVA_ENABLE_DML
-#include <onnxruntime/core/providers/dml/dml_provider_factory.h>
+#include <dml_provider_factory.h>
 #endif
 
 

@@ -128,7 +128,7 @@ jobs:
           $include = Join-Path $ortPackage "build/native/include"
           $native = Join-Path $ortPackage "runtimes/win-x64/native"
           $header = Join-Path $include "onnxruntime_cxx_api.h"
-          $dmlHeader = Join-Path $include "onnxruntime/core/providers/dml/dml_provider_factory.h"
+          $dmlHeader = Join-Path $include "dml_provider_factory.h"
           $library = Join-Path $native "onnxruntime.lib"
           $runtime = Join-Path $native "onnxruntime.dll"
           $sharedProvider = Join-Path $native "onnxruntime_providers_shared.dll"

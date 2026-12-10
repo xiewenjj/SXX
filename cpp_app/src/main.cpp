@@ -178,7 +178,8 @@ private:
         auto* exportImages = new QPushButton(QStringLiteral("导出标注图"));
         auto* clear = new QPushButton(QStringLiteral("清空队列"));
         tools->addWidget(convert); tools->addWidget(train); tools->addWidget(evaluate);
-        legacy->setToolTip(QStringLiteral("打开原有 Python 完整工作台，保留原版检测设置、分级规则、训练与数据管理功能。"));\n        tools->addWidget(exportOnnx); tools->addWidget(legacy); tools->addWidget(exportImages); tools->addWidget(clear); tools->addStretch(1);
+        legacy->setToolTip(QStringLiteral("打开原有 Python 完整工作台，保留原版检测设置、分级规则、训练与数据管理功能。"));
+        tools->addWidget(exportOnnx); tools->addWidget(legacy); tools->addWidget(exportImages); tools->addWidget(clear); tools->addStretch(1);
         root->addLayout(tools);
 
         auto* split = new QSplitter(Qt::Horizontal, central);

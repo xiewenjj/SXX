@@ -3,7 +3,7 @@ name: Build Windows Desktop App
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, fix/cpu-torchvision-nms ]
     tags: [ 'v*' ]
 
 permissions:
@@ -28,11 +28,19 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
 
-      - name: Install CPU PyTorch
-        run: python -m pip install --upgrade pip && python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - name: Install matching CPU PyTorch and Torchvision
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir torch==2.5.1+cpu torchvision==0.20.1+cpu --index-url https://download.pytorch.org/whl/cpu
 
       - name: Install application dependencies
         run: python -m pip install -r requirements.txt pytest pyinstaller
+
+      - name: Verify PyTorch, Torchvision and NMS operator
+        run: |
+          python -m pip check
+          python -c "import torch, torchvision; print('torch:', torch.__version__); print('torchvision:', torchvision.__version__); assert torch.__version__.startswith('2.5.1'); assert torchvision.__version__.startswith('0.20.1'); from torchvision.ops import nms; boxes=torch.tensor([[0.,0.,10.,10.],[1.,1.,11.,11.],[30.,30.,40.,40.]]); scores=torch.tensor([0.9,0.8,0.7]); kept=nms(boxes,scores,0.5); assert kept.tolist()==[0,2], kept; print('torchvision NMS operator OK:', kept.tolist())"
+          python -c "from ultralytics import YOLO; import torch, torchvision; print('Ultralytics import OK; CPU:', not torch.cuda.is_available())"
 
       - name: Run unit tests
         run: python -m pytest -q

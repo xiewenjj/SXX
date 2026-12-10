@@ -139,6 +139,13 @@ jobs:
           $gui.Refresh()
           if ($gui.HasExited) { throw "Main GUI startup smoke test failed (exit code $($gui.ExitCode))." }
           Stop-Process -Id $gui.Id -Force
+          # The original Python workbench remains the compatibility path for
+          # every legacy workflow; verify that the packaged GUI still starts.
+          $legacyGui = Start-Process -FilePath (Join-Path $toolsOut "SXXTools.exe") -ArgumentList @("gui") -WorkingDirectory $out -PassThru
+          Start-Sleep -Seconds 12
+          $legacyGui.Refresh()
+          if ($legacyGui.HasExited) { throw "Original full Python workbench failed to stay open (exit code $($legacyGui.ExitCode))." }
+          Stop-Process -Id $legacyGui.Id -Force
           $sidecar = Join-Path $toolsOut "SXXTools.exe"
           foreach ($commandArgs in @(@("--help"),@("convert","--help"),@("train","--help"),@("cloud-train","--help"),@("export","--help"),@("evaluate","--help"))) {
             & $sidecar @commandArgs *> $null

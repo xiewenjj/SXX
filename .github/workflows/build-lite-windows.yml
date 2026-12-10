@@ -94,19 +94,45 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $version = "1.24.4"
+          $directMlVersion = "1.15.4"
           Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime.DirectML/$version" -OutFile onnxruntime-directml.nupkg
           Expand-Archive -Path onnxruntime-directml.nupkg -DestinationPath onnxruntime-directml-package -Force
-          $header = Get-ChildItem onnxruntime-directml-package -Filter onnxruntime_cxx_api.h -Recurse | Select-Object -First 1
-          $library = Get-ChildItem onnxruntime-directml-package -Filter onnxruntime.lib -Recurse | Select-Object -First 1
-          $runtime = Get-ChildItem onnxruntime-directml-package -Filter onnxruntime.dll -Recurse | Where-Object {
-            Test-Path (Join-Path $_.DirectoryName "onnxruntime_providers_dml.dll")
-          } | Select-Object -First 1
-          if (-not $header -or -not $library -or -not $runtime) { throw "DirectML NuGet package is missing required native headers, library or provider DLLs." }
+
+          # The DirectML NuGet package keeps native assets under the NuGet
+          # build/native and runtimes/win-x64 layouts. The provider DLL is
+          # onnxruntime_providers_shared.dll (not providers_dml.dll).
+          $ortPackage = Join-Path $env:GITHUB_WORKSPACE "onnxruntime-directml-package"
+          $include = Join-Path $ortPackage "build/native/include"
+          $native = Join-Path $ortPackage "runtimes/win-x64/native"
+          $header = Join-Path $include "onnxruntime_cxx_api.h"
+          $dmlHeader = Join-Path $include "onnxruntime/core/providers/dml/dml_provider_factory.h"
+          $library = Join-Path $native "onnxruntime.lib"
+          $runtime = Join-Path $native "onnxruntime.dll"
+          $sharedProvider = Join-Path $native "onnxruntime_providers_shared.dll"
+          $required = @($header, $dmlHeader, $library, $runtime, $sharedProvider)
+          $missing = @($required | Where-Object { -not (Test-Path $_) })
+          if ($missing.Count -gt 0) {
+            Get-ChildItem $ortPackage -File -Recurse | Select-Object -First 80 -ExpandProperty FullName | Write-Host
+            throw ("DirectML NuGet package is missing expected files: " + ($missing -join "; "))
+          }
+
+          # DirectML is a separate NuGet dependency; download its redistributable
+          # explicitly so the packaged application does not depend on the build
+          # runner's installed copy.
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.AI.DirectML/$directMlVersion" -OutFile microsoft-ai-directml.nupkg
+          Expand-Archive -Path microsoft-ai-directml.nupkg -DestinationPath microsoft-ai-directml-package -Force
+          $directMlDll = Get-ChildItem microsoft-ai-directml-package -Filter DirectML.dll -Recurse | Select-Object -First 1
+          if (-not $directMlDll) {
+            Get-ChildItem microsoft-ai-directml-package -File -Recurse | Select-Object -First 80 -ExpandProperty FullName | Write-Host
+            throw "Microsoft.AI.DirectML package does not contain DirectML.dll."
+          }
+
           $root = Join-Path $env:GITHUB_WORKSPACE "onnxruntime-dml"
           New-Item -ItemType Directory -Force -Path "$root/include","$root/lib","$root/bin" | Out-Null
-          Copy-Item (Join-Path $header.Directory.FullName "*") "$root/include" -Recurse -Force
-          Copy-Item $library.FullName "$root/lib/onnxruntime.lib" -Force
-          Get-ChildItem $runtime.DirectoryName -Filter "*.dll" | Copy-Item -Destination "$root/bin" -Force
+          Copy-Item (Join-Path $include "*") "$root/include" -Recurse -Force
+          Copy-Item $library "$root/lib/onnxruntime.lib" -Force
+          Get-ChildItem $native -Filter "*.dll" | Copy-Item -Destination "$root/bin" -Force
+          Copy-Item $directMlDll.FullName "$root/bin/DirectML.dll" -Force
           "ONNXRUNTIME_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Host "DirectML runtime files:"
           Get-ChildItem "$root/bin" | ForEach-Object { Write-Host ("{0} {1:N2} MiB" -f $_.Name, ($_.Length / 1MB)) }

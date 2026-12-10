@@ -11,11 +11,39 @@
 #include <opencv2/dnn.hpp>
 #include <opencv2/photo.hpp>
 #ifdef GUAVA_ENABLE_DML
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <dxgi1_2.h>
+#include <wrl/client.h>
+#endif
+#ifdef GUAVA_ENABLE_DML
 #include <onnxruntime/core/providers/dml/dml_provider_factory.h>
 #endif
 
 
 namespace {
+#ifdef GUAVA_ENABLE_DML
+int findNvidiaAdapterIndex()
+{
+    Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return -1;
+    for (UINT index = 0;; ++index) {
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+        const HRESULT result = factory->EnumAdapters1(index, &adapter);
+        if (result == DXGI_ERROR_NOT_FOUND) break;
+        if (FAILED(result)) continue;
+        DXGI_ADAPTER_DESC1 description{};
+        if (SUCCEEDED(adapter->GetDesc1(&description)) &&
+            description.VendorId == 0x10DE &&
+            (description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0) {
+            return static_cast<int>(index);
+        }
+    }
+    return -1;
+}
+#endif
+
 struct LetterboxInfo {
     float scale = 1.0f;
     int left = 0;
@@ -205,12 +233,14 @@ void OnnxSession::load(const std::wstring& modelPath, Provider provider)
             options.SetInterOpNumThreads(1);
             options.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
             options.DisableMemPattern();
+            const int nvidiaAdapter = findNvidiaAdapterIndex();
+            if (nvidiaAdapter < 0) throw std::runtime_error("未检测到兼容的 NVIDIA DirectX 12 显卡。");
             const OrtApi& ortApi = Ort::GetApi();
             const OrtDmlApi* dmlApi = nullptr;
             Ort::ThrowOnError(ortApi.GetExecutionProviderApi(
                 "DML", ORT_API_VERSION, reinterpret_cast<const void**>(&dmlApi)));
             if (!dmlApi) throw std::runtime_error("ONNX Runtime DirectML provider is unavailable.");
-            Ort::ThrowOnError(dmlApi->SessionOptionsAppendExecutionProvider_DML(options, 0));
+            Ort::ThrowOnError(dmlApi->SessionOptionsAppendExecutionProvider_DML(options, nvidiaAdapter));
             session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options);
             activeProvider_ = "DirectML GPU（DirectX 12 / NVIDIA）";
         } catch (const std::exception&) {

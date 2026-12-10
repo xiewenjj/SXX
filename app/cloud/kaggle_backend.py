@@ -129,7 +129,7 @@ class KaggleCli:
         work.mkdir(parents=True, exist_ok=True)
         metadata = {
             "id": kernel_slug,
-            "title": "SXX Guava YOLOv8-Seg Training",
+            "title": kernel_slug.split("/")[-1].replace("-", " ").title(),
             "code_file": "train.py",
             "language": "python",
             "kernel_type": "script",

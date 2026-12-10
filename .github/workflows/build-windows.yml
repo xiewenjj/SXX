@@ -68,7 +68,6 @@ jobs:
           if (!(Test-Path "app/ui/dialogs.py")) { throw "Source module app/ui/dialogs.py is missing" }
           python -c "import app.ui.dialogs, app.ui.dataset_dialog, app.ui.camera_dialog, app.ui.workers; print('UI imports OK in build environment')"
           python -c "import ast,pathlib; ast.parse(pathlib.Path('launcher.py').read_text(encoding='utf-8')); print('Launcher import syntax OK')"
-          Compress-Archive -Path "dist/GuavaDefectInspector/*" -DestinationPath "GuavaDefectInspector-Windows-x64.zip" -Force
 
       - name: Smoke-test the packaged Windows application
         shell: pwsh
@@ -84,56 +83,81 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Packaged application smoke-test failed with exit code $($process.ExitCode)." }
           Write-Host "Packaged GUI startup smoke-test passed."
 
+      - name: Ensure 7-Zip is available
+        shell: pwsh
+        run: |
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+          if (!(Test-Path $sevenZip)) {
+            choco install 7zip.install -y --no-progress
+          }
+          if (!(Test-Path $sevenZip)) { throw "7-Zip executable was not found after installation." }
+          "SEVENZIP=$sevenZip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Create and verify multi-volume application package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $appDir = (Resolve-Path "dist/GuavaDefectInspector").Path
+          @(
+            "Guava Defect Inspector - Windows x64"
+            ""
+            "This is a portable application folder. Do not move GuavaDefectInspector.exe out of this folder."
+            "Keep all DLL files and subfolders together."
+            "Start the application by double-clicking GuavaDefectInspector.exe."
+            ""
+            "The package contains the application runtime and bundled model assets."
+            "NVIDIA GPU inference requires a compatible NVIDIA driver."
+          ) | Set-Content -Path (Join-Path $appDir "README-运行说明.txt") -Encoding UTF8
+
+          $archive = Join-Path $env:GITHUB_WORKSPACE "GuavaDefectInspector-Windows-x64.7z"
+          Push-Location $appDir
+          try {
+            & $env:SEVENZIP a -t7z -mx=1 -mmt=on -v1800m $archive ".\*" -r
+            if ($LASTEXITCODE -ne 0) { throw "7-Zip archive creation failed with exit code $LASTEXITCODE." }
+          } finally {
+            Pop-Location
+          }
+
+          $parts = @(Get-ChildItem "$archive.*" | Sort-Object Name)
+          if ($parts.Count -lt 1) { throw "No multi-volume archive files were created." }
+          & $env:SEVENZIP t $parts[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw "7-Zip archive integrity test failed." }
+
+          $verifyDir = Join-Path $env:RUNNER_TEMP "sxx-package-verify"
+          New-Item -ItemType Directory -Force -Path $verifyDir | Out-Null
+          & $env:SEVENZIP x $parts[0].FullName "-o$verifyDir" -y
+          if ($LASTEXITCODE -ne 0) { throw "7-Zip archive extraction verification failed." }
+          $verifiedExe = Get-ChildItem $verifyDir -Filter "GuavaDefectInspector.exe" -Recurse | Select-Object -First 1
+          if (!$verifiedExe) { throw "The verified archive does not contain GuavaDefectInspector.exe." }
+          Write-Host "Verified executable inside multi-volume package: $($verifiedExe.FullName)"
+
+          Get-ChildItem "$archive.*" | Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))" } |
+            Set-Content -Path (Join-Path $env:GITHUB_WORKSPACE "SHA256SUMS.txt") -Encoding ASCII
+
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@v7
         with:
           name: GuavaDefectInspector-Windows-x64
-          path: GuavaDefectInspector-Windows-x64.zip
+          path: |
+            GuavaDefectInspector-Windows-x64.7z.*
+            SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
 
-      - name: Split oversized release archive into GitHub-compatible assets
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v1.0.0]'))
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $source = (Resolve-Path "GuavaDefectInspector-Windows-x64.zip").Path
-          $chunkSize = 1800MB
-          $buffer = New-Object byte[] (8MB)
-          $inputStream = [System.IO.File]::OpenRead($source)
-          try {
-            $part = 1
-            while ($inputStream.Position -lt $inputStream.Length) {
-              $partName = "GuavaDefectInspector-Windows-x64.zip.part{0:D3}" -f $part
-              $outputStream = [System.IO.File]::Create((Join-Path (Get-Location) $partName))
-              try {
-                $written = 0L
-                while ($written -lt $chunkSize -and $inputStream.Position -lt $inputStream.Length) {
-                  $toRead = [int][Math]::Min($buffer.Length, $chunkSize - $written)
-                  $read = $inputStream.Read($buffer, 0, $toRead)
-                  if ($read -le 0) { break }
-                  $outputStream.Write($buffer, 0, $read)
-                  $written += $read
-                }
-              } finally {
-                $outputStream.Dispose()
-              }
-              Write-Host "Created $partName ($written bytes)"
-              $part++
-            }
-          } finally {
-            $inputStream.Dispose()
-          }
-
       - name: Publish GitHub Release
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v1.0.0]'))
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v1.0.1]'))
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ (github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v1.0.0]'))) && 'v1.0.0' || github.ref_name }}
-          target_commitish: ${{ github.sha }}
-          files: GuavaDefectInspector-Windows-x64.zip.part*
+          tag_name: \${{ (github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v1.0.1]'))) && 'v1.0.1' || github.ref_name }}
+          target_commitish: \${{ github.sha }}
+          files: |
+            GuavaDefectInspector-Windows-x64.7z.*
+            SHA256SUMS.txt
           generate_release_notes: true
           body: |
-            Windows x64 full build. The ZIP archive is split into numbered parts because GitHub Release assets have a per-file size limit.
-            Download every .part file into the same folder, open PowerShell there, and run:
-            `$out=[IO.File]::Create('GuavaDefectInspector-Windows-x64.zip'); Get-ChildItem 'GuavaDefectInspector-Windows-x64.zip.part*' | Sort-Object Name | ForEach-Object { $in=[IO.File]::OpenRead($_.FullName); $in.CopyTo($out); $in.Dispose() }; $out.Dispose()`
+            Windows x64 portable application package.
+            Download every numbered .7z volume into the same folder. Do not open individual volumes separately.
+            Open GuavaDefectInspector-Windows-x64.7z.001 with 7-Zip and choose Extract. 7-Zip will automatically read the following volumes.
+            The extracted folder contains GuavaDefectInspector.exe and all required runtime files. Keep the complete folder together and launch the EXE from inside it.
+            SHA256SUMS.txt contains checksums for verifying every downloaded volume.

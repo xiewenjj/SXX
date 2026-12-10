@@ -143,6 +143,30 @@ jobs:
           if (!(Test-Path (Join-Path $out "GuavaDefectInspectorCpp.exe"))) { throw "Main application missing." }
           if (!(Test-Path (Join-Path $toolsOut "SXXTools.exe"))) { throw "Python tools sidecar missing." }
           if (!(Test-Path (Join-Path $out "onnxruntime_providers_cuda.dll"))) { throw "CUDA provider DLL missing." }
+          # Runtime smoke tests: verify the GUI stays alive and each packaged CLI entry point starts.
+          $mainExe = Join-Path $out "GuavaDefectInspectorCpp.exe"
+          $gui = Start-Process -FilePath $mainExe -WorkingDirectory $out -PassThru
+          Start-Sleep -Seconds 10
+          $gui.Refresh()
+          if ($gui.HasExited) {
+            throw "Main GUI exited during startup smoke test (exit code: $($gui.ExitCode))."
+          }
+          Stop-Process -Id $gui.Id -Force
+          $sidecar = Join-Path $toolsOut "SXXTools.exe"
+          $commands = @(
+            @("--help"),
+            @("convert", "--help"),
+            @("train", "--help"),
+            @("export", "--help"),
+            @("evaluate", "--help")
+          )
+          foreach ($arguments in $commands) {
+            & $sidecar @arguments *> $null
+            if ($LASTEXITCODE -ne 0) {
+              throw "Python sidecar smoke test failed: $($arguments -join ' ') (exit code: $LASTEXITCODE)."
+            }
+          }
+          Write-Host "Runtime smoke tests passed: GUI startup and Python CLI command entry points."
           Compress-Archive -Path $out -DestinationPath (Join-Path $env:GITHUB_WORKSPACE "SXX-Windows-x64.zip") -Force
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@v4

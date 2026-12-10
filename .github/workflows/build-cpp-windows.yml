@@ -173,6 +173,7 @@ jobs:
             @("--help"),
             @("convert", "--help"),
             @("train", "--help"),
+            @("cloud-train", "--help"),
             @("export", "--help"),
             @("evaluate", "--help")
           )

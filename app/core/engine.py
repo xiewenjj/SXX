@@ -291,9 +291,9 @@ class GuavaSegmentationEngine:
         # Use Windows Chinese fonts when available; OpenCV's built-in font cannot render CJK.
         font = None
         for font_path in (
-            r"C:\\Windows\\Fonts\\msyh.ttc",
-            r"C:\\Windows\\Fonts\\simhei.ttf",
-            r"C:\\Windows\\Fonts\\simsun.ttc",
+            r"C:\Windows\Fonts\msyh.ttc",
+            r"C:\Windows\Fonts\simhei.ttf",
+            r"C:\Windows\Fonts\simsun.ttc",
         ):
             try:
                 font = ImageFont.truetype(font_path, max(18, min(30, int(min(w, h) * 0.035))))
@@ -309,12 +309,20 @@ class GuavaSegmentationEngine:
             "sunburn": "日烧",
             "blossom_end_rot": "花柱端腐病",
         }
+        if fruit_bbox:
+            fx1, fy1, fx2, fy2 = fruit_bbox
+            cv2.rectangle(annotated, (fx1, fy1), (fx2, fy2), (245, 245, 245), 1)
         pil_image = Image.fromarray(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB))
         draw = ImageDraw.Draw(pil_image)
         for confidence, class_name, mask, bbox in candidates:
-            if class_name not in DEFECT_CLASSES or not mask.any():
+            visible_mask = mask & fruit_mask
+            if class_name not in DEFECT_CLASSES or not visible_mask.any():
                 continue
-            x1, y1, x2, y2 = bbox if bbox else cv2.boundingRect(mask.astype(np.uint8))
+            if bbox:
+                x1, y1, x2, y2 = bbox
+            else:
+                bx, by, bw, bh = cv2.boundingRect(visible_mask.astype(np.uint8))
+                x1, y1, x2, y2 = bx, by, bx + bw, by + bh
             x1, y1 = max(0, x1), max(0, y1)
             x2, y2 = min(w - 1, x2), min(h - 1, y2)
             color = colors.get(class_name, (255, 255, 255))
@@ -330,9 +338,6 @@ class GuavaSegmentationEngine:
                 radius=4, fill=rgb
             )
             draw.text((x1 + 6, label_y + 3), label, font=font, fill=(255, 255, 255))
-        if fruit_bbox:
-            x1, y1, x2, y2 = fruit_bbox
-            cv2.rectangle(annotated, (x1, y1), (x2, y2), (245, 245, 245), 1)
         annotated = cv2.cvtColor(np.asarray(pil_image), cv2.COLOR_RGB2BGR)
         # Keep the grade summary readable; this line is numeric/Latin only.
         cv2.putText(annotated, f"{grade.raw_defect_percent:.2f}%", (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 2, cv2.LINE_AA)

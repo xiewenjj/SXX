@@ -235,3 +235,26 @@ def test_current_argparse_kaggle_cli_runs_in_process_without_token_in_argv(monke
     assert captured["token"] == "secret-api-token"
     assert captured["argv"] == ["kaggle", "kernels", "list", "--mine"]
     assert "secret-api-token" not in " ".join(captured["argv"])
+
+
+def test_wait_for_completion_streams_notebook_logs(tmp_path: Path, monkeypatch):
+    calls = {"status": 0}
+
+    class Result:
+        def __init__(self, output):
+            self.returncode = 0
+            self.stdout = output
+
+    def runner(args, **kwargs):
+        if args[1:3] == ["kernels", "status"]:
+            calls["status"] += 1
+            return Result("KernelWorkerStatus.RUNNING" if calls["status"] == 1 else "KernelWorkerStatus.COMPLETE")
+        if args[1:3] == ["kernels", "logs"]:
+            return Result("Epoch 1/5: box_loss=1.0")
+        raise AssertionError(args)
+
+    monkeypatch.setattr("app.cloud.kaggle_backend.time.sleep", lambda _: None)
+    cli = KaggleCli(KaggleCredentials("test-user", "token"), runner=runner)
+    seen = []
+    cli.wait_for_completion("test-user/sxx-job", poll_interval=5, on_update=seen.append)
+    assert any("Epoch 1/5" in item for item in seen)

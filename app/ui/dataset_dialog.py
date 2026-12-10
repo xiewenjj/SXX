@@ -83,8 +83,7 @@ class DatasetConversionDialog(QDialog):
         for key,value in report.items(): self.log.appendPlainText(f"{key}: {value}")
         self.log.appendPlainText(f"训练配置文件：{Path(self.output.text())/'data.yaml'}")
         if self.isVisible():
-            QMessageBox.information(self,"数据集转换完成",f"已生成 {report['images']} 张图像的数据集。
-可在“训练模型”中选择 data.yaml。")
+            QMessageBox.information(self, "数据集转换完成", f"已生成 {report['images']} 张图像的数据集。\n可在“训练模型”中选择 data.yaml。")
     def error(self,message):
         self.start.setEnabled(True); self.close_btn.setEnabled(True)
         self.log.appendPlainText("转换失败："+message)

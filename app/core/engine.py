@@ -7,6 +7,7 @@ from typing import Any
 
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
 from .grading import DEFECT_CLASSES, GradeResult, GradeSettings, calculate_grade
 from .preprocess import preprocess_image
@@ -271,6 +272,7 @@ class GuavaSegmentationEngine:
         colors = {
             "black_spot": (30, 30, 230),
             "disease_spot": (210, 60, 180),
+            "scab": (0, 180, 255),
             "sunburn": (0, 165, 255),
             "blossom_end_rot": (0, 220, 220),
         }
@@ -279,15 +281,61 @@ class GuavaSegmentationEngine:
         overlay = annotated.copy()
         for class_name, mask in per_class_masks.items():
             if mask.any():
-                overlay[mask] = colors[class_name]
+                color = colors.get(class_name, (255, 255, 255))
+                overlay[mask] = color
                 contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-                cv2.drawContours(annotated, contours, -1, colors[class_name], 2)
+                cv2.drawContours(annotated, contours, -1, color, 2)
         annotated = cv2.addWeighted(overlay, 0.28, annotated, 0.72, 0)
+
+        # Draw Chinese defect labels for every detected defect instance.
+        # Use Windows Chinese fonts when available; OpenCV's built-in font cannot render CJK.
+        font = None
+        for font_path in (
+            r"C:\\Windows\\Fonts\\msyh.ttc",
+            r"C:\\Windows\\Fonts\\simhei.ttf",
+            r"C:\\Windows\\Fonts\\simsun.ttc",
+        ):
+            try:
+                font = ImageFont.truetype(font_path, max(18, min(30, int(min(w, h) * 0.035))))
+                break
+            except OSError:
+                continue
+        if font is None:
+            font = ImageFont.load_default()
+        label_names = {
+            "black_spot": "黑斑",
+            "disease_spot": "病斑",
+            "scab": "疮痂病",
+            "sunburn": "日烧",
+            "blossom_end_rot": "花柱端腐病",
+        }
+        pil_image = Image.fromarray(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB))
+        draw = ImageDraw.Draw(pil_image)
+        for confidence, class_name, mask, bbox in candidates:
+            if class_name not in DEFECT_CLASSES or not mask.any():
+                continue
+            x1, y1, x2, y2 = bbox if bbox else cv2.boundingRect(mask.astype(np.uint8))
+            x1, y1 = max(0, x1), max(0, y1)
+            x2, y2 = min(w - 1, x2), min(h - 1, y2)
+            color = colors.get(class_name, (255, 255, 255))
+            rgb = (color[2], color[1], color[0])
+            label = f"{label_names.get(class_name, class_name)} {confidence:.2f}"
+            text_box = draw.textbbox((0, 0), label, font=font)
+            text_w = text_box[2] - text_box[0]
+            text_h = text_box[3] - text_box[1]
+            label_y = max(0, y1 - text_h - 8)
+            draw.rectangle((x1, y1, x2, y2), outline=rgb, width=3)
+            draw.rounded_rectangle(
+                (x1, label_y, min(w - 1, x1 + text_w + 12), label_y + text_h + 8),
+                radius=4, fill=rgb
+            )
+            draw.text((x1 + 6, label_y + 3), label, font=font, fill=(255, 255, 255))
         if fruit_bbox:
             x1, y1, x2, y2 = fruit_bbox
             cv2.rectangle(annotated, (x1, y1), (x2, y2), (245, 245, 245), 1)
-        cv2.putText(annotated, f"{grade.grade_name} | {grade.raw_defect_percent:.2f}%", (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (20, 20, 20), 3, cv2.LINE_AA)
-        cv2.putText(annotated, f"{grade.grade_name} | {grade.raw_defect_percent:.2f}%", (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 1, cv2.LINE_AA)
+        annotated = cv2.cvtColor(np.asarray(pil_image), cv2.COLOR_RGB2BGR)
+        # Keep the grade summary readable; this line is numeric/Latin only.
+        cv2.putText(annotated, f"{grade.raw_defect_percent:.2f}%", (14, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 2, cv2.LINE_AA)
 
         return DetectionResult(
             image_path=image_path,

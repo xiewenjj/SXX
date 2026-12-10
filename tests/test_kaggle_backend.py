@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -204,3 +206,32 @@ def test_custom_weights_are_staged_and_referenced(tmp_path: Path):
     assert "/kaggle/input/sxx-dataset/sxx_initial_weights.pt" in script
     metadata = json.loads((kernel / "kernel-metadata.json").read_text(encoding="utf-8"))
     assert metadata["kernel_type"] == "script"
+
+
+def test_current_argparse_kaggle_cli_runs_in_process_without_token_in_argv(monkeypatch):
+    captured = {}
+
+    class FakeApi:
+        def authenticate(self):
+            captured["token"] = __import__("os").environ.get("KAGGLE_API_TOKEN")
+
+    fake_kaggle = types.ModuleType("kaggle")
+    fake_kaggle.KaggleApi = FakeApi
+    fake_cli = types.ModuleType("kaggle.cli")
+
+    def main():
+        captured["argv"] = list(sys.argv)
+        print("fake-kaggle-ok")
+
+    fake_cli.main = main
+    fake_cli.api = None
+    fake_kaggle.cli = fake_cli
+    monkeypatch.setitem(sys.modules, "kaggle", fake_kaggle)
+    monkeypatch.setitem(sys.modules, "kaggle.cli", fake_cli)
+
+    client = KaggleCli(KaggleCredentials("test-user", api_token="secret-api-token"))
+    output = client._run(["kernels", "list", "--mine"])
+    assert "fake-kaggle-ok" in output
+    assert captured["token"] == "secret-api-token"
+    assert captured["argv"] == ["kaggle", "kernels", "list", "--mine"]
+    assert "secret-api-token" not in " ".join(captured["argv"])

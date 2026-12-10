@@ -1,0 +1,88 @@
+name: Publish latest SXX Windows build
+
+on:
+  push:
+    branches:
+      - migration/cpp-qt-onnx
+    paths:
+      - .github/workflows/release-latest.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - name: Download latest successful Windows build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SXX-Windows-x64
+          path: release-download
+          repository: xiewenjj/SXX
+          run-id: 48504286347
+          github-token: ${{ github.token }}
+
+      - name: Split archive into GitHub Release-sized parts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = Get-ChildItem "release-download" -Filter "SXX-Windows-x64.zip" -File -Recurse | Select-Object -First 1
+          if (-not $archive) { throw "SXX-Windows-x64.zip was not found in the downloaded build artifact." }
+          $partsDir = Join-Path $env:GITHUB_WORKSPACE "release-parts"
+          New-Item -ItemType Directory -Force -Path $partsDir | Out-Null
+          $partLimit = [int64](1800MB)
+          $buffer = New-Object byte[] (8MB)
+          $input = [System.IO.File]::OpenRead($archive.FullName)
+          try {
+            $partNumber = 1
+            while ($input.Position -lt $input.Length) {
+              $partName = "SXX-Windows-x64.zip.part{0:D3}" -f $partNumber
+              $partPath = Join-Path $partsDir $partName
+              $output = [System.IO.File]::Create($partPath)
+              try {
+                $remaining = [Math]::Min($partLimit, $input.Length - $input.Position)
+                while ($remaining -gt 0) {
+                  $readSize = [int][Math]::Min($buffer.Length, $remaining)
+                  $read = $input.Read($buffer, 0, $readSize)
+                  if ($read -le 0) { throw "Unexpected end of build archive while splitting." }
+                  $output.Write($buffer, 0, $read)
+                  $remaining -= $read
+                }
+              } finally {
+                $output.Dispose()
+              }
+              Write-Host ("Created {0} ({1:N2} MiB)" -f $partName, ((Get-Item $partPath).Length / 1MB))
+              $partNumber++
+            }
+          } finally {
+            $input.Dispose()
+          }
+          Get-ChildItem $partsDir -File | Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "{0}  {1}" -f $_.Hash, (Split-Path $_.Path -Leaf) } |
+            Set-Content (Join-Path $partsDir "SHA256SUMS.txt") -Encoding ASCII
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          name: SXX v0.1.0
+          target_commitish: migration/cpp-qt-onnx
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            Windows x64 portable build from commit a0a7fff74c1d7fa6177a68b7639c1377d4b1d4fc (Actions build #45).
+
+            **Important size notice:** the installed application directory is approximately 7.68 GiB; the compressed ZIP is approximately 4.51 GiB. This release does not meet the previously requested 1 GiB installed-directory target.
+
+            The ZIP is published as numbered parts because of per-file release asset size limits. Download every `SXX-Windows-x64.zip.partNNN` file into one folder, then join them on Windows with:
+
+            `copy /b SXX-Windows-x64.zip.part001+SXX-Windows-x64.zip.part002+SXX-Windows-x64.zip.part003 SXX-Windows-x64.zip`
+
+            Verify the downloaded parts using `SHA256SUMS.txt` before joining.
+          files: |
+            release-parts/SXX-Windows-x64.zip.part*
+            release-parts/SHA256SUMS.txt

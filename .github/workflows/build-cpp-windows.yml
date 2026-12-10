@@ -86,3 +86,38 @@ jobs:
         run: |
           $exe = "build/cpp/Release/GuavaDefectInspectorCpp.exe"
           if (!(Test-Path $exe)) { throw "C++ executable was not generated: $exe" }
+
+      - name: Package Windows application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path "build/cpp/Release/GuavaDefectInspectorCpp.exe").Path
+          $out = Join-Path $env:GITHUB_WORKSPACE "dist/SXX-Windows-x64"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item $exe $out
+
+          # Deploy Qt runtime plugins and MSVC runtime beside the executable.
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime (Join-Path $out "GuavaDefectInspectorCpp.exe")
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed." }
+
+          # Include OpenCV and ONNX Runtime runtime DLLs required on clean Windows PCs.
+          $opencvBin = Join-Path $env:VCPKG_ROOT "installed/x64-windows/bin"
+          if (!(Test-Path $opencvBin)) { throw "OpenCV runtime directory not found: $opencvBin" }
+          Get-ChildItem $opencvBin -Filter "*.dll" | Copy-Item -Destination $out -Force
+
+          $ortDll = Join-Path $env:ONNXRUNTIME_ROOT "lib/onnxruntime.dll"
+          if (!(Test-Path $ortDll)) { throw "ONNX Runtime DLL not found: $ortDll" }
+          Copy-Item $ortDll $out -Force
+          $ortShared = Join-Path $env:ONNXRUNTIME_ROOT "lib/onnxruntime_providers_shared.dll"
+          if (Test-Path $ortShared) { Copy-Item $ortShared $out -Force }
+
+          if (!(Test-Path (Join-Path $out "GuavaDefectInspectorCpp.exe"))) { throw "Packaged executable is missing." }
+          Compress-Archive -Path $out -DestinationPath (Join-Path $env:GITHUB_WORKSPACE "SXX-Windows-x64.zip") -Force
+
+      - name: Upload Windows installer package
+        uses: actions/upload-artifact@v4
+        with:
+          name: SXX-Windows-x64
+          path: SXX-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30

@@ -22,12 +22,30 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: |
+            requirements.txt
+            .github/workflows/build-cpp-windows.yml
+      - name: Pin build Python interpreter
+        shell: pwsh
+        run: |
+          $pythonExe = (Get-Command python).Source
+          if (-not (Test-Path $pythonExe)) { throw "Python 3.11 interpreter not found." }
+          "SXX_PYTHON_EXE=$pythonExe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          & $pythonExe -c "import sys; print(sys.executable); print(sys.version)"
       - name: Install Python training runtime (CUDA PyTorch)
         shell: pwsh
         run: |
@@ -39,19 +57,21 @@ jobs:
         run: |
           python -c "import torch, ultralytics, cv2, yaml; print('torch',torch.__version__,'CUDA build',torch.version.cuda); print('ultralytics',ultralytics.__version__); print('OpenCV',cv2.__version__)"
           python -m pytest -q
+      - name: Cache PyInstaller analysis
+        uses: actions/cache@v4
+        with:
+          path: build/SXXTools
+          key: windows-pyinstaller-py311-${{ hashFiles('requirements.txt', '.github/workflows/build-cpp-windows.yml') }}-v2
+          restore-keys: |
+            windows-pyinstaller-py311-
       - name: Package Python tools sidecar
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --console --name SXXTools --collect-all ultralytics --collect-all torch --collect-all cv2 --collect-all PySide6 --collect-all numpy --collect-all yaml --collect-submodules app --collect-submodules tools --hidden-import app.core.evaluation --hidden-import app.main --hidden-import tools.convert_labelme --paths . tools/desktop_bridge.py
+          & $env:SXX_PYTHON_EXE -m PyInstaller --noconfirm --onedir --console --name SXXTools --workpath build/SXXTools --collect-all ultralytics --collect-all torch --collect-all cv2 --collect-all PySide6 --collect-all numpy --collect-all yaml --collect-submodules app --collect-submodules tools --exclude-module torch.distributed --exclude-module torch.testing --exclude-module torch._inductor --exclude-module torch.utils.tensorboard --exclude-module numpy.tests --hidden-import app.core.evaluation --hidden-import app.main --hidden-import tools.convert_labelme --paths . tools/desktop_bridge.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller sidecar build failed." }
           if (!(Test-Path "dist/SXXTools/SXXTools.exe")) { throw "Python tools sidecar was not generated." }
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: "6.8.3"
-          host: windows
-          target: desktop
-          arch: win64_msvc2022_64
-          cache: true
+          $torchCuda = Get-ChildItem "dist/SXXTools" -Filter "torch_cuda.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $torchCuda) { throw "CUDA-enabled PyTorch runtime was not bundled in SXXTools." }
       - name: Cache vcpkg binary packages
         uses: actions/cache@v4
         with:
@@ -72,14 +92,24 @@ jobs:
           & "$vcpkgRoot/vcpkg.exe" install "opencv4[dnn]:x64-windows"
           if ($LASTEXITCODE -ne 0) { throw "vcpkg OpenCV installation failed." }
           "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Cache ONNX Runtime GPU SDK
+        uses: actions/cache@v4
+        with:
+          path: onnxruntime-package
+          key: windows-onnxruntime-gpu-1.20.1
       - name: Download ONNX Runtime GPU SDK
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $url = "https://github.com/microsoft/onnxruntime/releases/download/v1.20.1/onnxruntime-win-x64-gpu-1.20.1.zip"
-          Invoke-WebRequest -Uri $url -OutFile onnxruntime-gpu.zip
-          Expand-Archive -Path onnxruntime-gpu.zip -DestinationPath onnxruntime-package
-          $sdk = Get-ChildItem onnxruntime-package -Directory | Select-Object -First 1
+          $sdk = Get-ChildItem "onnxruntime-package" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $sdk -or -not (Test-Path (Join-Path $sdk.FullName "include/onnxruntime_cxx_api.h"))) {
+            if (Test-Path "onnxruntime-package") { Remove-Item "onnxruntime-package" -Recurse -Force }
+            $url = "https://github.com/microsoft/onnxruntime/releases/download/v1.20.1/onnxruntime-win-x64-gpu-1.20.1.zip"
+            Invoke-WebRequest -Uri $url -OutFile onnxruntime-gpu.zip
+            Expand-Archive -Path onnxruntime-gpu.zip -DestinationPath onnxruntime-package
+            $sdk = Get-ChildItem "onnxruntime-package" -Directory | Select-Object -First 1
+          }
+          if (-not $sdk -or -not (Test-Path (Join-Path $sdk.FullName "lib/onnxruntime.dll"))) { throw "ONNX Runtime GPU SDK is incomplete." }
           "ONNXRUNTIME_ROOT=$($sdk.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Configure CMake with CUDA provider
         shell: pwsh
@@ -101,7 +131,8 @@ jobs:
           $opencvBin = Join-Path $env:VCPKG_ROOT "installed/x64-windows/bin"
           Get-ChildItem $opencvBin -Filter "*.dll" | Copy-Item -Destination $out -Force
           Get-ChildItem (Join-Path $env:ONNXRUNTIME_ROOT "lib") -Filter "*.dll" | Copy-Item -Destination $out -Force
-          $torchLib = python -c "import pathlib,torch; print(pathlib.Path(torch.__file__).parent/'lib')"
+          $torchLib = & $env:SXX_PYTHON_EXE -c "import pathlib,torch; print(pathlib.Path(torch.__file__).parent/'lib')"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $torchLib)) { throw "Cannot locate CUDA PyTorch runtime DLL directory using pinned Python." }
           Get-ChildItem $torchLib -Filter "*.dll" | Copy-Item -Destination $out -Force
           $toolsOut = Join-Path $out "tools"
           New-Item -ItemType Directory -Force -Path $toolsOut | Out-Null

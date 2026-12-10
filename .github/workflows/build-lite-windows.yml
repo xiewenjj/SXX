@@ -193,10 +193,19 @@ jobs:
           Stop-Process -Id $gui.Id -Force
           # The original Python workbench remains the compatibility path for
           # every legacy workflow; verify that the packaged GUI still starts.
-          $legacyGui = Start-Process -FilePath (Join-Path $toolsOut "SXXTools.exe") -ArgumentList @("gui") -WorkingDirectory $out -PassThru
+          $legacyStdout = Join-Path $env:RUNNER_TEMP "sxx-workbench-stdout.log"
+          $legacyStderr = Join-Path $env:RUNNER_TEMP "sxx-workbench-stderr.log"
+          Remove-Item $legacyStdout,$legacyStderr -Force -ErrorAction SilentlyContinue
+          $legacyGui = Start-Process -FilePath (Join-Path $toolsOut "SXXTools.exe") -ArgumentList @("gui") -WorkingDirectory $out -PassThru -RedirectStandardOutput $legacyStdout -RedirectStandardError $legacyStderr
           Start-Sleep -Seconds 12
           $legacyGui.Refresh()
-          if ($legacyGui.HasExited) { throw "Original full Python workbench failed to stay open (exit code $($legacyGui.ExitCode))." }
+          if ($legacyGui.HasExited) {
+            Write-Host "===== Python workbench stdout ====="
+            if (Test-Path $legacyStdout) { Get-Content $legacyStdout }
+            Write-Host "===== Python workbench stderr ====="
+            if (Test-Path $legacyStderr) { Get-Content $legacyStderr }
+            throw "Original full Python workbench failed to stay open (exit code $($legacyGui.ExitCode))."
+          }
           Stop-Process -Id $legacyGui.Id -Force
           $sidecar = Join-Path $toolsOut "SXXTools.exe"
           foreach ($commandArgs in @(@("--help"),@("convert","--help"),@("train","--help"),@("cloud-train","--help"),@("export","--help"),@("evaluate","--help"))) {

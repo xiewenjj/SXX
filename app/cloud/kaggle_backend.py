@@ -25,11 +25,14 @@ class KaggleError(RuntimeError):
 @dataclass(frozen=True)
 class KaggleCredentials:
     username: str
-    key: str
+    key: str = ""
+    api_token: str = ""
 
     def validate(self) -> None:
-        if not self.username.strip() or not self.key.strip():
-            raise KaggleError("请先在 SXX 设置中配置 Kaggle 用户名和 API Token。")
+        if not self.username.strip():
+            raise KaggleError("请先填写 Kaggle 用户名，用于创建私有训练任务标识。")
+        if not self.api_token.strip() and not self.key.strip():
+            raise KaggleError("请先在 SXX 设置中配置 Kaggle API Token。")
 
 
 @dataclass(frozen=True)
@@ -73,7 +76,10 @@ class KaggleCli:
     def _run(self, args: list[str], *, cwd: Path | None = None, timeout: int = 3600) -> str:
         env = os.environ.copy()
         env["KAGGLE_USERNAME"] = self._credentials.username
-        env["KAGGLE_KEY"] = self._credentials.key
+        if self._credentials.api_token:
+            env["KAGGLE_API_TOKEN"] = self._credentials.api_token
+        else:
+            env["KAGGLE_KEY"] = self._credentials.key
         if self._runner is None:
             try:
                 from click.testing import CliRunner
@@ -93,7 +99,10 @@ class KaggleCli:
             output = result.stdout or ""
             return_code = result.returncode
         if return_code != 0:
-            safe = re.sub(re.escape(self._credentials.key), "[已隐藏]", output)
+            safe = output
+            for secret in (self._credentials.key, self._credentials.api_token):
+                if secret:
+                    safe = re.sub(re.escape(secret), "[已隐藏]", safe)
             raise KaggleError(safe[-4000:] or f"Kaggle 命令失败，退出码 {return_code}")
         return output
 

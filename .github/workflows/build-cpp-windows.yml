@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build-windows:
+    if: ${{ !startsWith(github.ref, 'refs/heads/rewrite/') && !startsWith(github.head_ref, 'rewrite/') }}
     runs-on: windows-latest
     timeout-minutes: 180
     steps:

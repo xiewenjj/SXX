@@ -21,7 +21,12 @@ def bundle_dir() -> Path:
 def app_dir() -> Path:
     """Writable portable application directory beside the EXE (or project root)."""
     if is_frozen():
-        return Path(sys.executable).resolve().parent
+        executable_dir = Path(sys.executable).resolve().parent
+        # The bundled SXXTools helper lives in <application>/tools; keep all
+        # mutable data beside the primary C++ executable, not inside tools/.
+        if executable_dir.name.lower() == "tools":
+            return executable_dir.parent
+        return executable_dir
     return bundle_dir()
 
 

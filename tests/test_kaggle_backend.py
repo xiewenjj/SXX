@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.cloud.kaggle_backend import (
+    KaggleCli,
+    KaggleCredentials,
+    KaggleError,
+    TrainingRequest,
+    safe_dataset_copy,
+)
+
+
+def test_credentials_are_required():
+    with pytest.raises(KaggleError):
+        KaggleCredentials("", "").validate()
+
+
+def test_training_request_rejects_missing_yaml(tmp_path: Path):
+    with pytest.raises(KaggleError):
+        TrainingRequest(dataset_dir=tmp_path).validate()
+
+
+def test_training_request_validates_parameters(tmp_path: Path):
+    (tmp_path / "data.yaml").write_text("train: images/train\nval: images/val\n", encoding="utf-8")
+    with pytest.raises(KaggleError):
+        TrainingRequest(dataset_dir=tmp_path, epochs=0).validate()
+
+
+def test_cli_does_not_put_token_in_arguments(tmp_path: Path):
+    seen = {}
+
+    class Result:
+        returncode = 0
+        stdout = "ok"
+
+    def runner(args, **kwargs):
+        seen["args"] = args
+        seen["env"] = kwargs["env"]
+        return Result()
+
+    cli = KaggleCli(KaggleCredentials("test-user", "secret-token"), runner=runner)
+    assert cli.verify() == "ok"
+    assert "secret-token" not in " ".join(seen["args"])
+    assert seen["env"]["KAGGLE_KEY"] == "secret-token"
+
+
+def test_private_kernel_metadata_and_training_script(tmp_path: Path):
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    (dataset / "data.yaml").write_text("train: images/train\nval: images/val\n", encoding="utf-8")
+    work = tmp_path / "kernel"
+
+    class Result:
+        returncode = 0
+        stdout = "pushed"
+
+    cli = KaggleCli(
+        KaggleCredentials("test-user", "token"),
+        runner=lambda *args, **kwargs: Result(),
+    )
+    output = cli.create_training_kernel(
+        TrainingRequest(dataset_dir=dataset, epochs=3, image_size=320),
+        "test-user/guava-private",
+        "test-user/sxx-training",
+        work,
+    )
+    assert output == "pushed"
+    metadata = json.loads((work / "kernel-metadata.json").read_text(encoding="utf-8"))
+    assert metadata["is_private"] is True
+    assert metadata["enable_gpu"] is True
+    script = (work / "train.py").read_text(encoding="utf-8")
+    assert "epochs=3" in script
+    assert "device=0" in script
+
+
+def test_safe_dataset_copy_excludes_generated_output(tmp_path: Path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "data.yaml").write_text("train: images/train\n", encoding="utf-8")
+    (source / "image.jpg").write_bytes(b"image")
+    (source / "runs").mkdir()
+    (source / "runs" / "large.bin").write_bytes(b"do-not-upload")
+    target = safe_dataset_copy(source, tmp_path / "staging" / "dataset")
+    assert (target / "data.yaml").is_file()
+    assert (target / "image.jpg").is_file()
+    assert not (target / "runs").exists()

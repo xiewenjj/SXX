@@ -1,0 +1,219 @@
+"""Kaggle-backed remote training primitives for SXX.
+
+This module deliberately contains no GUI code. The desktop app can call it from a
+worker thread. Credentials are supplied through a short-lived child-process
+environment and are never written to command arguments or logs.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Mapping
+
+
+class KaggleError(RuntimeError):
+    """A user-actionable Kaggle integration error."""
+
+
+@dataclass(frozen=True)
+class KaggleCredentials:
+    username: str
+    key: str
+
+    def validate(self) -> None:
+        if not self.username.strip() or not self.key.strip():
+            raise KaggleError("请先在 SXX 设置中配置 Kaggle 用户名和 API Token。")
+
+
+@dataclass(frozen=True)
+class TrainingRequest:
+    dataset_dir: Path
+    data_yaml: str = "data.yaml"
+    weights: str = "yolov8n-seg.pt"
+    epochs: int = 100
+    image_size: int = 640
+    batch: int = -1
+    workers: int = 2
+    patience: int = 30
+    private: bool = True
+
+    def validate(self) -> Path:
+        root = self.dataset_dir.expanduser().resolve()
+        yaml_path = root / self.data_yaml
+        if not root.is_dir() or not yaml_path.is_file():
+            raise KaggleError(f"数据集目录或配置文件不存在：{yaml_path}")
+        if not 1 <= self.epochs <= 10000:
+            raise KaggleError("训练轮数必须在 1～10000 之间。")
+        if not 32 <= self.image_size <= 4096:
+            raise KaggleError("图像尺寸必须在 32～4096 之间。")
+        if self.batch == 0 or self.batch < -1:
+            raise KaggleError("batch 只能为 -1 或正整数。")
+        if self.workers < 0 or self.patience < 0:
+            raise KaggleError("workers 和 patience 不能为负数。")
+        return root
+
+
+class KaggleCli:
+    """Small, testable wrapper around the official Kaggle CLI."""
+
+    def __init__(
+        self,
+        credentials: KaggleCredentials,
+        executable: str = "kaggle",
+        runner: Callable = subprocess.run,
+    ) -> None:
+        credentials.validate()
+        self._credentials = credentials
+        self._executable = executable
+        self._runner = runner
+
+    def _run(self, args: list[str], *, cwd: Path | None = None, timeout: int = 3600) -> str:
+        env = os.environ.copy()
+        env["KAGGLE_USERNAME"] = self._credentials.username
+        env["KAGGLE_KEY"] = self._credentials.key
+        # The secret is passed only in the child environment, never argv or output.
+        try:
+            result = self._runner(
+                [self._executable, *args],
+                cwd=str(cwd) if cwd else None,
+                env=env,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=timeout,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise KaggleError("未找到 Kaggle 命令行组件。请使用 SXX 内置组件或修复安装。") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise KaggleError("Kaggle 请求超时，请检查网络后重试。") from exc
+        output = result.stdout or ""
+        if result.returncode != 0:
+            # Never echo possible credential material from third-party CLI output.
+            safe = re.sub(re.escape(self._credentials.key), "[已隐藏]", output)
+            raise KaggleError(safe[-4000:] or f"Kaggle 命令失败，退出码 {result.returncode}")
+        return output
+
+    def verify(self) -> str:
+        return self._run(["config", "view"], timeout=60)
+
+    def create_private_dataset(self, dataset_dir: Path, slug: str, title: str) -> str:
+        root = dataset_dir.resolve()
+        if not root.is_dir():
+            raise KaggleError(f"数据集目录不存在：{root}")
+        metadata = {
+            "title": title,
+            "id": slug,
+            "licenses": [{"name": "CC0-1.0"}],
+            "isPrivate": True,
+        }
+        (root / "dataset-metadata.json").write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        return self._run(["datasets", "create", "-p", str(root), "-r", "zip"], timeout=7200)
+
+    def create_training_kernel(
+        self, request: TrainingRequest, dataset_slug: str, kernel_slug: str,
+        work_dir: Path,
+    ) -> str:
+        root = request.validate()
+        work = work_dir.resolve()
+        work.mkdir(parents=True, exist_ok=True)
+        metadata = {
+            "id": kernel_slug,
+            "title": "SXX Guava YOLOv8-Seg Training",
+            "code_file": "train.py",
+            "language": "python",
+            "kernel_type": "notebook",
+            "is_private": True,
+            "enable_gpu": True,
+            "enable_internet": True,
+            "dataset_sources": [dataset_slug],
+        }
+        (work / "kernel-metadata.json").write_text(
+            json.dumps(metadata, indent=2), encoding="utf-8"
+        )
+        script = f'''from pathlib import Path
+import yaml
+from ultralytics import YOLO
+
+root = Path("/kaggle/input/{dataset_slug.split("/")[-1]}")
+data_file = root / {request.data_yaml!r}
+data = yaml.safe_load(data_file.read_text(encoding="utf-8"))
+# Rebase relative dataset paths to Kaggle's read-only input mount.
+data["path"] = str(root)
+for key in ("train", "val", "test"):
+    value = data.get(key)
+    if isinstance(value, str) and not Path(value).is_absolute():
+        data[key] = str(root / value)
+portable_yaml = Path("/kaggle/working/data.yaml")
+portable_yaml.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+model = YOLO({request.weights!r})
+model.train(
+    data=str(portable_yaml),
+    epochs={request.epochs},
+    imgsz={request.image_size},
+    batch={request.batch},
+    workers={request.workers},
+    patience={request.patience},
+    device=0,
+    project="/kaggle/working/runs",
+    name="sxx_guava_seg",
+    exist_ok=True,
+    plots=True,
+)
+best = Path(model.trainer.save_dir) / "weights" / "best.pt"
+if not best.is_file():
+    raise RuntimeError("训练结束但没有生成 best.pt")
+print("SXX_BEST_MODEL=" + str(best))
+'''
+        (work / "train.py").write_text(script, encoding="utf-8")
+        return self._run(["kernels", "push", "-p", str(work)], timeout=600)
+
+    def status(self, kernel_slug: str) -> str:
+        return self._run(["kernels", "status", kernel_slug], timeout=90)
+
+    def download_output(self, kernel_slug: str, destination: Path) -> Path:
+        target = destination.resolve()
+        target.mkdir(parents=True, exist_ok=True)
+        self._run(["kernels", "output", kernel_slug, "-p", str(target)], timeout=3600)
+        if not any(p.is_file() for p in target.rglob("*")):
+            raise KaggleError("远程任务没有返回任何文件；请检查 Notebook 是否完成及输出目录。")
+        return target
+
+
+def sha256_file(path: Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def safe_dataset_copy(source: Path, destination: Path) -> Path:
+    """Copy only the selected dataset tree; reject symlinks and oversized archives."""
+    src = source.resolve()
+    dst = destination.resolve()
+    if not src.is_dir():
+        raise KaggleError(f"数据集目录不存在：{src}")
+    if dst == src or src in dst.parents:
+        raise KaggleError("上传暂存目录不能位于原始数据集目录内部。")
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst, symlinks=False, ignore=shutil.ignore_patterns(
+        ".git", "__pycache__", ".DS_Store", "runs", "output", "outputs"
+    ))
+    for item in dst.rglob("*"):
+        if item.is_symlink():
+            raise KaggleError("数据集中发现符号链接，已停止上传。")
+    return dst

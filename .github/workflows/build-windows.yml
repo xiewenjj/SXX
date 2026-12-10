@@ -149,8 +149,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v1.0.1]'))
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: \${{ (github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v1.0.1]'))) && 'v1.0.1' || github.ref_name }}
-          target_commitish: \${{ github.sha }}
+          tag_name: ${{ (github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release-v1.0.1]'))) && 'v1.0.1' || github.ref_name }}
+          target_commitish: ${{ github.sha }}
           files: |
             GuavaDefectInspector-Windows-x64.7z.*
             SHA256SUMS.txt

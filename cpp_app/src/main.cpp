@@ -30,6 +30,9 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QProcess>
+#include <QProcessEnvironment>
+#include <QLineEdit>
+#include <QRegularExpression>
 #include <QPointer>
 #include <QPushButton>
 #include <QProgressBar>
@@ -560,7 +563,7 @@ private:
         return appDir_ + "/tools/SXXTools.exe";
     }
 
-    bool runHelper(const QStringList& args, const QString& title) {
+    bool runHelper(const QStringList& args, const QString& title, const QProcessEnvironment& environment = QProcessEnvironment::systemEnvironment()) {
         if (helperProcess_ && helperProcess_->state() != QProcess::NotRunning) {
             QMessageBox::information(this, QStringLiteral("任务正在运行"),
                 QStringLiteral("已有训练、转换或评估任务在运行，请等待当前任务结束。"));
@@ -589,6 +592,7 @@ private:
         QPointer<QPushButton> closeGuard(close);
         process->setProgram(executable);
         process->setArguments(args);
+        process->setProcessEnvironment(environment);
         process->setWorkingDirectory(appDir_);
         process->setProcessChannelMode(QProcess::MergedChannels);
         connect(process, &QProcess::readyRead, this, [this, process, outputGuard] {
@@ -681,8 +685,32 @@ private:
             640, 320, 1280, 32, &ok);
         if (!ok) return;
         const QString device = QInputDialog::getItem(this, QStringLiteral("训练设备"), QStringLiteral("设备"),
-            {QStringLiteral("自动选择"), QStringLiteral("CPU"), QStringLiteral("NVIDIA GPU 0")}, 0, false, &ok);
+            {QStringLiteral("自动选择"), QStringLiteral("CPU"), QStringLiteral("NVIDIA GPU 0"), QStringLiteral("免费云端 GPU (Kaggle)")}, 0, false, &ok);
         if (!ok) return;
+        if (device.startsWith(QStringLiteral("免费云端"))) {
+            const QString username = QInputDialog::getText(this, QStringLiteral("Kaggle 账号"),
+                QStringLiteral("Kaggle 用户名（用于创建私有训练任务）"), QLineEdit::Normal, QString(), &ok).trimmed().toLower();
+            if (!ok || username.isEmpty()) return;
+            const QString token = QInputDialog::getText(this, QStringLiteral("Kaggle API Token"),
+                QStringLiteral("输入 Kaggle API Token。仅本次任务使用，不会写入软件目录。"), QLineEdit::Password, QString(), &ok);
+            if (!ok || token.isEmpty()) return;
+            QString slugUser = username;
+            slugUser.replace(QRegularExpression(QStringLiteral("[^a-z0-9_-]")), QStringLiteral("-"));
+            const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMddhhmmss"));
+            const QString job = QStringLiteral("sxx-guava-") + stamp;
+            QStringList args = {"cloud-train", "--data", data, "--username", slugUser,
+                "--dataset-slug", slugUser + "/sxx-data-" + stamp,
+                "--kernel-slug", slugUser + "/" + job,
+                "--weights", weights.isEmpty() ? "yolov8n-seg.pt" : weights,
+                "--epochs", QString::number(epochs), "--imgsz", QString::number(imageSize),
+                "--batch", "-1", "--workers", "2", "--patience", "30",
+                "--work-dir", dataDir_ + "/cloud_jobs/" + job,
+                "--output", dataDir_ + "/models/cloud_training"};
+            QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+            environment.insert(QStringLiteral("KAGGLE_API_TOKEN"), token);
+            runHelper(args, QStringLiteral("免费 Kaggle GPU 训练"), environment);
+            return;
+        }
         const QString deviceArg = device == "CPU" ? "cpu" : (device.startsWith("NVIDIA") ? "0" : "");
         QStringList args = {"train", "--data", data, "--weights",
             weights.isEmpty() ? "yolov8n-seg.pt" : weights,

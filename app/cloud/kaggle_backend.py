@@ -234,7 +234,7 @@ if not best.is_file():
 print("SXX_BEST_MODEL=" + str(best))
 '''
         (work / "train.py").write_text(script, encoding="utf-8")
-        return self._run(["kernels", "push", "-p", str(work), "--accelerator", "gpu"], timeout=600)
+        return self._run(["kernels", "push", "-p", str(work), "--accelerator", "NvidiaTeslaT4"], timeout=600)
 
     def status(self, kernel_slug: str) -> str:
         return self._run(["kernels", "status", kernel_slug], timeout=90)

@@ -93,7 +93,7 @@ def test_labelme_conversion_keeps_healthy_and_scab_separate(tmp_path: Path):
 def test_evaluation_allocates_separate_mask_for_scab():
     assert CLASS_ORDER[2] == "scab"
     label = Path("scab.txt")
-    label.write_text("2 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9\\n", encoding="utf-8")
+    label.write_text("2 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9\n", encoding="utf-8")
     try:
         masks = _truth_masks(label, 20, 20)
         assert len(masks) == 6

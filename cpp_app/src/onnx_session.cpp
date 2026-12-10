@@ -11,9 +11,6 @@
 #include <opencv2/dnn.hpp>
 #include <opencv2/photo.hpp>
 
-#ifdef GUAVA_ENABLE_CUDA
-#include <cuda_provider_factory.h>
-#endif
 
 namespace {
 struct LetterboxInfo {
@@ -203,7 +200,9 @@ void OnnxSession::load(const std::wstring& modelPath, Provider provider)
             options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
             options.SetIntraOpNumThreads(std::max(1u, std::min(4u, std::thread::hardware_concurrency())));
             options.SetInterOpNumThreads(1);
-            OrtSessionOptionsAppendExecutionProvider_CUDA(options, 0);
+            OrtCUDAProviderOptions cudaOptions{};
+            cudaOptions.device_id = 0;
+            options.AppendExecutionProvider_CUDA(cudaOptions);
             session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options);
             activeProvider_ = "NVIDIA CUDA";
         } catch (const std::exception&) {

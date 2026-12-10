@@ -22,9 +22,9 @@ def _shape(label, x0):
     }
 
 
-def test_guava_class_contract_matches_the_supplied_five_class_dataset():
+def test_guava_class_contract_matches_all_six_detection_classes():
     expected = [
-        "guava", "disease_spot", "scab", "sunburn", "blossom_end_rot"
+        "guava", "disease_spot", "scab", "sunburn", "blossom_end_rot", "black_spot"
     ]
     assert CLASS_NAMES == expected
     assert OTHER_CLASS_NAMES == expected
@@ -32,21 +32,19 @@ def test_guava_class_contract_matches_the_supplied_five_class_dataset():
     assert CLASS_ORDER == expected
 
     config = yaml.safe_load(Path("configs/guava_seg.yaml").read_text(encoding="utf-8"))
-    assert [config["names"][index] for index in range(5)] == expected
+    assert [config["names"][index] for index in range(6)] == expected
 
     assert class_id("Healthy") == 0
     assert class_id("fruit") == 0
     assert class_id("Anthracnose") == 1
     assert class_id("Scab") == 2
     assert class_id("Styler end root") == 4
-    assert class_id("black spot") is None
+    assert class_id("black spot") == 5
 
     assert canonical_class("Healthy") == "guava"
     assert canonical_class("fruit") == "guava"
     assert canonical_class("Scab") == "scab"
     assert canonical_class("Anthracnose") == "disease_spot"
-    # Runtime compatibility remains for externally trained models, but black
-    # spot is not injected into the user's current five-class training schema.
     assert canonical_class("black spot") == "black_spot"
 
 
@@ -62,6 +60,7 @@ def test_labelme_conversion_keeps_healthy_and_scab_separate(tmp_path: Path):
             _shape("Healthy", 1),
             _shape("Scab", 3),
             _shape("Anthracnose", 7),
+            _shape("black spot", 11),
         ],
         "imagePath": "sample.jpg",
         "imageHeight": 16,
@@ -77,17 +76,18 @@ def test_labelme_conversion_keeps_healthy_and_scab_separate(tmp_path: Path):
     assert report["instances"]["guava"] == 1
     assert report["instances"]["scab"] == 1
     assert report["instances"]["disease_spot"] == 1
+    assert report["instances"]["black_spot"] == 1
 
     labels = next((output / "labels" / "train").glob("*.txt"))
     class_ids = [int(line.split()[0]) for line in labels.read_text().splitlines()]
-    assert class_ids == [0, 2, 1]
+    assert class_ids == [0, 2, 1, 5]
 
     yaml_text = (output / "data.yaml").read_text(encoding="utf-8")
     assert "  0: guava" in yaml_text
     assert "  1: disease_spot" in yaml_text
     assert "  2: scab" in yaml_text
     assert "  4: blossom_end_rot" in yaml_text
-    assert "black_spot" not in yaml_text
+    assert "  5: black_spot" in yaml_text
 
 
 def test_evaluation_allocates_separate_mask_for_scab():
@@ -96,7 +96,7 @@ def test_evaluation_allocates_separate_mask_for_scab():
     label.write_text("2 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9\\n", encoding="utf-8")
     try:
         masks = _truth_masks(label, 20, 20)
-        assert len(masks) == 5
+        assert len(masks) == 6
         assert int(masks[2].sum()) > 0
         assert int(masks[1].sum()) == 0
     finally:

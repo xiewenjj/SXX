@@ -149,3 +149,25 @@ def test_download_requires_best_checkpoint(tmp_path: Path):
     cli = KaggleCli(KaggleCredentials("test-user", "token"), runner=runner)
     with pytest.raises(KaggleError):
         cli.download_trained_model("test-user/sxx-job", tmp_path / "output")
+
+
+def test_current_api_token_is_passed_only_in_environment():
+    captured = {}
+
+    class Result:
+        returncode = 0
+        stdout = "ok"
+
+    def runner(args, **kwargs):
+        captured["args"] = args
+        captured["env"] = kwargs["env"]
+        return Result()
+
+    cli = KaggleCli(
+        KaggleCredentials("test-user", api_token="new-api-token"),
+        runner=runner,
+    )
+    assert cli.verify() == "ok"
+    assert "new-api-token" not in " ".join(captured["args"])
+    assert captured["env"]["KAGGLE_API_TOKEN"] == "new-api-token"
+    assert "KAGGLE_KEY" not in captured["env"]

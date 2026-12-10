@@ -1,4 +1,5 @@
 name: SXX lightweight Windows build (CPU + DirectML + Kaggle)
+# Rebuild after correcting the DirectML NuGet header include path.
 on:
   push:
     branches: ["rewrite/**"]

@@ -19,6 +19,7 @@ on:
       - "app/core/**"
       - "tools/convert_labelme.py"
       - "tools/convert_dataset.py"
+      - "configs/guava_seg.yaml"
       - "tests/test_kaggle_backend.py"
       - "tests/test_engine.py"
       - "tests/test_guava_feature_contract.py"

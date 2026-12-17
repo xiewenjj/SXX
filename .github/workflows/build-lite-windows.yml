@@ -75,7 +75,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $modules = @("app.ui.main_window","app.ui.dataset_dialog","app.ui.camera_dialog","app.ui.cloud_training_dialog","app.ui.dialogs","app.ui.workers")
           foreach ($module in $modules) {
-            $path = ($module -replace "\\.", "/") + ".py"
+            $path = ($module -replace "\.", "/") + ".py"
             if (!(Test-Path $path)) { throw "Missing GUI source module: $path" }
           }
           python -c "import app.ui.main_window, app.ui.dataset_dialog, app.ui.camera_dialog, app.ui.cloud_training_dialog, app.ui.dialogs, app.ui.workers; print('All Python GUI modules import successfully.')"

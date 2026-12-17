@@ -1,12 +1,12 @@
 # 数据集目录示例，需按实际路径修改。
-# 标注类别顺序必须与 labels 中的类别 ID 一致。
+# 类别顺序与当前 best.pt 一致；训练时仍须确保标注 JSON/YOLO 标签采用相同 ID。
 path: ./datasets/guava
 train: images/train
 val: images/val
 test: images/test
 names:
   0: guava
-  1: black_spot
-  2: disease_spot
+  1: disease_spot
+  2: scab
   3: sunburn
   4: blossom_end_rot

@@ -33,6 +33,13 @@ def command_gui(args: argparse.Namespace) -> int:
                 ctypes.windll.user32.ShowWindow(console, 0)
         except Exception:
             pass
+    # Explicit imports keep PyInstaller from omitting GUI modules.
+    from app.ui.camera_dialog import CameraCaptureDialog  # noqa: F401
+    from app.ui.cloud_training_dialog import CloudTrainingDialog  # noqa: F401
+    from app.ui.dataset_dialog import DatasetConversionDialog  # noqa: F401
+    from app.ui.dialogs import SettingsDialog, TrainingDialog  # noqa: F401
+    from app.ui.main_window import MainWindow  # noqa: F401
+    from app.ui.workers import DetectionWorker, ValidationWorker  # noqa: F401
     from app.main import main as run_gui
     return int(run_gui())
 

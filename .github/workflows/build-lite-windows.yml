@@ -68,13 +68,13 @@ jobs:
           path: |
             build/SXXTools
             dist/SXXTools
-          key: sxx-pyinstaller-win311-${{ hashFiles('requirements.txt', 'requirements-cloud.txt', 'app/**/*.py', 'tools/**/*.py') }}
+          key: sxx-pyinstaller-win311-v2-${{ hashFiles('requirements.txt', 'requirements-cloud.txt', 'app/**/*.py', 'tools/**/*.py') }}
       - name: Package Python tools sidecar (CPU only)
         if: steps.pyinstaller-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          python -m PyInstaller --noconfirm --onedir --console --name SXXTools --workpath build/SXXTools --collect-all ultralytics --collect-all kaggle --collect-all click --collect-submodules torch --collect-binaries torch --collect-all cv2 --collect-all PySide6 --collect-all numpy --collect-all yaml --collect-submodules app --collect-submodules tools --exclude-module torch.distributed --exclude-module torch.testing --exclude-module torch._inductor --exclude-module torch.utils.tensorboard --exclude-module numpy.tests --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebEngineQuick --hidden-import app.core.evaluation --hidden-import app.main --hidden-import tools.convert_labelme --hidden-import app.cloud.kaggle_backend --paths . tools/desktop_bridge.py
+          python -m PyInstaller --noconfirm --onedir --console --name SXXTools --workpath build/SXXTools --collect-all ultralytics --collect-all kaggle --collect-all click --collect-submodules torch --collect-binaries torch --collect-all cv2 --collect-all PySide6 --collect-all numpy --collect-all yaml --collect-submodules app --collect-submodules tools --exclude-module torch.distributed --exclude-module torch.testing --exclude-module torch._inductor --exclude-module torch.utils.tensorboard --exclude-module numpy.tests --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebEngineQuick --hidden-import app.core.evaluation --hidden-import app.main --hidden-import app.ui.main_window --hidden-import app.ui.dataset_dialog --hidden-import app.ui.camera_dialog --hidden-import app.ui.cloud_training_dialog --hidden-import app.ui.dialogs --hidden-import app.ui.workers --hidden-import tools.convert_labelme --hidden-import app.cloud.kaggle_backend --paths . tools/desktop_bridge.py
           if ($LASTEXITCODE -ne 0) { throw "SXXTools PyInstaller build failed." }
           if (!(Test-Path "dist/SXXTools/SXXTools.exe")) { throw "SXXTools.exe was not generated." }
       - name: Verify packaged Python tools

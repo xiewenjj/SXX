@@ -3,7 +3,7 @@ name: Build Windows Desktop App
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master, fix/cpu-torchvision-nms ]
+    branches: [ main, master, fix/cpu-torchvision-nms, fix/sunburn-defect-detection ]
     tags: [ 'v*' ]
 
 permissions:

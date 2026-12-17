@@ -252,13 +252,33 @@ class GuavaSegmentationEngine:
         # Each predicted defect mask is clipped to the extracted fruit skin.
         # Pixels are assigned to the most confident class to avoid double counting.
         defect_instances = [item for item in candidates if item[1] in DEFECT_CLASSES]
+
+        # Diagnose raw model output separately from post-processing. This makes it
+        # possible to distinguish "model did not predict Sunburn" from "the fruit
+        # mask removed an otherwise valid Sunburn prediction".
+        sunburn_instances = [item for item in defect_instances if item[1] == "sunburn"]
+        if not sunburn_instances:
+            warnings.append("模型原始输出中没有日烧（Sunburn）实例；这不是面积统计造成的，需检查训练标注、类别映射和模型召回率。")
+        else:
+            raw_sunburn_pixels = sum(int(item[2].sum()) for item in sunburn_instances)
+            warnings.append(f"模型原始输出日烧实例 {len(sunburn_instances)} 个，掩码像素 {raw_sunburn_pixels:,} px。")
+
+        clipped_sunburn_pixels = 0
         for _, class_name, mask, _ in sorted(defect_instances, key=lambda x: x[0], reverse=True):
             clipped = clean_binary_mask(mask & fruit_mask, min_component_area=3, kernel_size=3) & fruit_mask
+            if class_name == "sunburn":
+                clipped_sunburn_pixels += int(clipped.sum())
             already_used = np.zeros_like(fruit_mask)
             for existing in per_class_masks.values():
                 already_used |= existing
             clipped &= ~already_used
             per_class_masks[class_name] |= clipped
+
+        if sunburn_instances:
+            if clipped_sunburn_pixels == 0:
+                warnings.append("日烧原始掩码经过果体区域裁剪后变成 0 px；果体掩码可能错误删除了日烧区域。")
+            else:
+                warnings.append(f"日烧经过果体裁剪后保留 {clipped_sunburn_pixels:,} px。")
 
         defect_mask = empty.copy()
         area_by_class: dict[str, int] = {}

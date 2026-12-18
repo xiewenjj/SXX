@@ -302,14 +302,24 @@ print("SXX_BEST_MODEL=" + str(best))
         custom_weights = Path(request.weights).expanduser()
         if not custom_weights.is_file():
             custom_weights = None
+        def report(message: str) -> None:
+            if on_update:
+                on_update(message)
+
+        report("步骤 1/6：正在验证 Kaggle API 凭证和账号连接……")
         self.verify()
+        report("步骤 2/6：连接成功。正在复制数据集到临时上传目录；数据量较大时可能需要几分钟……")
         self.create_private_dataset(
             source, dataset_slug, "SXX Guava Training Data",
             staging_parent=work_dir, weights=custom_weights,
         )
+        report("步骤 3/6：私有数据集上传完成。正在提交启用 NVIDIA GPU 的 Kaggle 训练任务……")
         self.create_training_kernel(request, dataset_slug, kernel_slug, work_dir / "kernel")
+        report("步骤 4/6：训练任务已提交。正在等待 Kaggle 分配 GPU 并运行训练……")
         self.wait_for_completion(kernel_slug, on_update=on_update)
+        report("步骤 5/6：云端训练已完成，正在下载 best.pt……")
         downloaded, digest = self.download_trained_model(kernel_slug, output_dir / "download")
+        report("步骤 6/6：模型已下载，正在执行 SHA-256 校验并保存到软件目录……")
         final_dir = output_dir.resolve()
         final_dir.mkdir(parents=True, exist_ok=True)
         final_model = final_dir / (kernel_slug.split("/")[-1] + "_best.pt")

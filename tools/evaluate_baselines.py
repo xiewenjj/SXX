@@ -123,7 +123,7 @@ def main():
     model_type = checkpoint["model_type"]
     image_size = int(checkpoint["image_size"])
     if model_type == "unetpp":
-        model = UnetPlusPlus(in_channels=3, num_classes=6, base_channels=int(checkpoint.get("base_channels", 16)))
+        model = UnetPlusPlus(in_channels=3, num_classes=5, base_channels=int(checkpoint.get("base_channels", 16)))
     elif model_type == "maskrcnn":
         model = build_maskrcnn(num_classes=6, pretrained_backbone=False)
     else:

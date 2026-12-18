@@ -33,7 +33,7 @@ struct SegmentationResult {
 
 class OnnxSession final {
 public:
-    enum class Provider { Cpu, Cuda };
+    enum class Provider { Cpu, DirectML };
     OnnxSession();
     void load(const std::wstring& modelPath, Provider provider);
     bool isLoaded() const noexcept;

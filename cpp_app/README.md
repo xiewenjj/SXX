@@ -29,8 +29,8 @@ The bundled SXXTools application provides:
 ## Model files
 Export ONNX from a trained .pt model with tools/export_onnx.py. Keep the generated .onnx.json class sidecar next to the ONNX file. Scab remains its own class; Healthy and fruit normalize to guava.
 
-## GPU and CPU
-The C++ binary is compiled with the ONNX Runtime CUDA provider and attempts CUDA when selected, falling back to CPU if provider initialization fails. Python tools are packaged with CUDA-enabled PyTorch and can use CPU when CPU is selected.
+## GPU and CPU (lightweight build)
+The C++ binary uses ONNX Runtime DirectML for local GPU inference on compatible DirectX 12 devices, including supported NVIDIA GPUs. CPU inference remains available and is used automatically if DirectML cannot initialize. The lightweight Python sidecar uses CPU PyTorch for local training; NVIDIA GPU training is submitted to a private Kaggle GPU kernel from the SXX training UI. The Kaggle token is supplied to the current process environment and is not passed in command-line arguments or stored in the portable application directory.
 
 ## Validation notes
 CI verifies Python imports, unit tests, native compilation and package contents. A successful build does not replace on-device validation with the user's actual ONNX model, NVIDIA driver, CUDA runtime and camera hardware. Numerical parity of C++ segmentation post-processing against the Python reference still requires a real-image regression set.

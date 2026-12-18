@@ -5,11 +5,26 @@ from tools.convert_dataset import class_id, normalize_polygon
 
 def test_class_aliases_map_to_fixed_ids():
     assert class_id("番石榴") == 0
-    assert class_id("黑斑") == 1
-    assert class_id("病斑") == 2
+    assert class_id("黑斑") == 5
+    assert class_id("病斑") == 1
     assert class_id("日灼") == 3
     assert class_id("花柱端腐病") == 4
     assert class_id("unknown") is None
+
+
+def test_labelme_aliases_cover_all_six_guava_classes():
+    from tools.convert_labelme import canonical
+
+    assert canonical("Healthy") == "guava"
+    assert canonical("病斑") == "disease_spot"
+    assert canonical("disease_spot") == "disease_spot"
+    assert canonical("Scab") == "scab"
+    assert canonical("疮痂病") == "scab"
+    assert canonical("日灼") == "sunburn"
+    assert canonical("blossom_end_rot") == "blossom_end_rot"
+    assert canonical("花柱端腐病") == "blossom_end_rot"
+    assert canonical("black_spot") == "black_spot"
+    assert canonical("黑斑") == "black_spot"
 
 
 def test_polygon_coordinates_are_normalized():
@@ -42,7 +57,7 @@ def test_convert_coco_polygon_to_yolo_seg(tmp_path):
     label = (output / "labels" / "train" / "fruit.txt").read_text(encoding="utf-8").splitlines()
     assert len(label) == 2
     assert label[0].startswith("0 ")
-    assert label[1].startswith("1 ")
+    assert label[1].startswith("5 ")
     assert (output / "data.yaml").exists()
 
 
@@ -90,7 +105,7 @@ def test_labelme_conversion_preserves_polygons_and_class_mapping(tmp_path):
     out = tmp_path / "yolo"
     report = convert_labelme([source], out, val_ratio=0, test_ratio=0)
     assert report["images"] == 1
-    assert CLASS_NAMES == ["guava", "disease_spot", "scab", "sunburn", "blossom_end_rot"]
+    assert CLASS_NAMES == ["guava", "disease_spot", "scab", "sunburn", "blossom_end_rot", "black_spot"]
     assert canonical("Healthy") == "guava"
     assert canonical("Scab") == "scab"
     label_file = next((out / "labels" / "train").glob("*.txt"))

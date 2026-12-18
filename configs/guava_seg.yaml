@@ -6,7 +6,8 @@ val: images/val
 test: images/test
 names:
   0: guava
-  1: black_spot
-  2: disease_spot
+  1: disease_spot
+  2: scab
   3: sunburn
   4: blossom_end_rot
+  5: black_spot

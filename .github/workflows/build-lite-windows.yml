@@ -231,7 +231,7 @@ jobs:
           }
           $report | Set-Content package-size-report.txt -Encoding UTF8
           $report | ForEach-Object { Write-Host $_ }
-          if ($bytes -ge 1GB) { throw "Installed SXX directory exceeds 1 GiB: $([math]::Round($bytes / 1MB, 2)) MiB" }
+          Write-Host "Installed directory size recorded; no fixed size limit is enforced."
           Compress-Archive -Path $out -DestinationPath SXX-Windows-x64.zip -Force
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@v4

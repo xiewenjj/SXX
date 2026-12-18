@@ -123,6 +123,8 @@ class TrainingWorker(QThread):
             except RuntimeError:
                 pass
             requested_device = self.device.strip().lower()
+            if requested_device not in ("", "cpu") and not torch.cuda.is_available():
+                raise RuntimeError("当前轻量版本地运行环境不包含 CUDA 训练运行时。请在主界面选择“免费云端 GPU (Kaggle)”进行 NVIDIA GPU 训练，或选择 CPU 本地训练。")
             use_cuda = torch.cuda.is_available() and requested_device != "cpu"
             if use_cuda:
                 train_device = self.device.strip() or "0"
@@ -213,5 +215,58 @@ class ValidationWorker(QThread):
     def run(self) -> None:
         try:
             self.completed.emit(evaluate_model(self.engine.model, self.data_yaml, self.engine.image_size, self.engine.device))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class CloudTrainingWorker(QThread):
+    log = Signal(str)
+    completed = Signal(str, str)
+    failed = Signal(str)
+
+    def __init__(self, username: str, api_token: str, dataset_dir: str, data_yaml: str,
+                 dataset_slug: str, kernel_slug: str, weights: str, epochs: int,
+                 image_size: int, batch: int, workers: int, patience: int,
+                 work_dir: str, output_dir: str):
+        super().__init__()
+        self.username = username
+        self.api_token = api_token
+        self.dataset_dir = dataset_dir
+        self.data_yaml = data_yaml
+        self.dataset_slug = dataset_slug
+        self.kernel_slug = kernel_slug
+        self.weights = weights
+        self.epochs = epochs
+        self.image_size = image_size
+        self.batch = batch
+        self.workers = workers
+        self.patience = patience
+        self.work_dir = work_dir
+        self.output_dir = output_dir
+
+    def run(self) -> None:
+        try:
+            from app.cloud.kaggle_backend import KaggleCli, KaggleCredentials, TrainingRequest
+            request = TrainingRequest(
+                dataset_dir=Path(self.dataset_dir),
+                data_yaml=self.data_yaml,
+                weights=self.weights,
+                epochs=self.epochs,
+                image_size=self.image_size,
+                batch=self.batch,
+                workers=self.workers,
+                patience=self.patience,
+                private=True,
+            )
+            client = KaggleCli(KaggleCredentials(username=self.username, api_token=self.api_token))
+            model_path, digest = client.submit_training_job(
+                request=request,
+                dataset_slug=self.dataset_slug,
+                kernel_slug=self.kernel_slug,
+                work_dir=Path(self.work_dir),
+                output_dir=Path(self.output_dir),
+                on_update=lambda value: self.log.emit(value.strip()),
+            )
+            self.completed.emit(str(model_path), digest)
         except Exception as exc:
             self.failed.emit(str(exc))

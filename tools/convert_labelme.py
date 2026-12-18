@@ -3,13 +3,16 @@ import argparse, json, random, shutil
 from pathlib import Path
 from collections import Counter
 
-CLASS_NAMES = ["guava", "disease_spot", "scab", "sunburn", "blossom_end_rot"]
+CLASS_NAMES = ["guava", "disease_spot", "scab", "sunburn", "blossom_end_rot", "black_spot"]
 ALIASES = {
- "fruit":"guava", "healthy":"guava", "guava":"guava",
- "anthracnose":"disease_spot", "scab":"scab", "sunburn":"sunburn",
- "styler end root":"blossom_end_rot", "stylar end rot":"blossom_end_rot",
- "styler_end_root":"blossom_end_rot", "stylar_end_rot":"blossom_end_rot",
- "stylar_end_rot_disease":"blossom_end_rot"
+ "fruit":"guava", "healthy":"guava", "guava":"guava", "番石榴":"guava", "果实":"guava", "水果":"guava",
+ "anthracnose":"disease_spot", "disease spot":"disease_spot", "lesion":"disease_spot", "病斑":"disease_spot", "病害斑":"disease_spot",
+ "scab":"scab", "疮痂":"scab", "疮痂病":"scab",
+ "black spot":"black_spot", "blackspot":"black_spot", "黑斑":"black_spot",
+ "sunburn":"sunburn", "sun burn":"sunburn", "日烧":"sunburn", "日灼":"sunburn",
+ "blossom end rot":"blossom_end_rot", "styler end root":"blossom_end_rot", "stylar end rot":"blossom_end_rot",
+ "styler_end_root":"blossom_end_rot", "stylar_end_rot":"blossom_end_rot", "stylar end root":"blossom_end_rot",
+ "stylar_end_rot_disease":"blossom_end_rot", "花柱端腐病":"blossom_end_rot", "蒂腐":"blossom_end_rot"
 }
 EXTS={".jpg",".jpeg",".png",".bmp",".tif",".tiff",".webp"}
 

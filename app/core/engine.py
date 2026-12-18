@@ -13,7 +13,7 @@ from .preprocess import preprocess_image
 
 
 CLASS_ALIASES = {
-    "guava": {"guava", "fruit", "番石榴", "果实", "水果"},
+    "guava": {"guava", "fruit", "healthy", "番石榴", "果实", "水果"},
     "black_spot": {"black_spot", "black spot", "blackspot", "黑斑"},
     "disease_spot": {"disease_spot", "disease spot", "lesion", "anthracnose", "病斑", "病害斑"},
     "scab": {"scab", "疮痂", "疮痂病"},

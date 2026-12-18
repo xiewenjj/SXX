@@ -18,6 +18,7 @@ from app.core.config import grade_settings_from_config, load_config, save_config
 from app.core.engine import DetectionResult, GuavaSegmentationEngine
 from app.core.reporting import export_csv
 from app.ui.dialogs import SettingsDialog, TrainingDialog
+from app.ui.cloud_training_dialog import CloudTrainingDialog
 from app.ui.dataset_dialog import DatasetConversionDialog
 from app.ui.camera_dialog import CameraCaptureDialog
 from app.ui.workers import DetectionWorker, ValidationWorker
@@ -129,11 +130,12 @@ class MainWindow(QMainWindow):
         self.btn_run = QPushButton("开始检测")
         self.btn_run.setStyleSheet("background:#176dc2;color:white;border-color:#176dc2;font-weight:600;padding-left:20px;padding-right:20px;")
         self.btn_dataset = QPushButton("生成训练数据集")
-        self.btn_train = QPushButton("训练模型")
+        self.btn_train = QPushButton("本地 CPU 训练")
+        self.btn_cloud_train = QPushButton("免费云端 GPU 训练")
         self.btn_eval = QPushButton("模型评估")
         self.btn_settings = QPushButton("检测设置")
         self.btn_export = QPushButton("导出检测报告")
-        for button in (self.btn_model, self.btn_add, self.btn_folder, self.btn_camera, self.btn_run, self.btn_dataset, self.btn_train, self.btn_eval, self.btn_settings, self.btn_export):
+        for button in (self.btn_model, self.btn_add, self.btn_folder, self.btn_camera, self.btn_run, self.btn_dataset, self.btn_train, self.btn_cloud_train, self.btn_eval, self.btn_settings, self.btn_export):
             toolbar.addWidget(button)
         toolbar.addStretch(1)
         root.addLayout(toolbar)
@@ -220,6 +222,7 @@ class MainWindow(QMainWindow):
         self.btn_export.clicked.connect(self.export_report)
         self.btn_settings.clicked.connect(self.open_settings)
         self.btn_train.clicked.connect(self.open_training)
+        self.btn_cloud_train.clicked.connect(self.open_cloud_training)
         self.btn_dataset.clicked.connect(self.convert_dataset)
         self.btn_eval.clicked.connect(self.run_validation)
         self.table.itemSelectionChanged.connect(self.on_table_selection)
@@ -480,6 +483,23 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, "训练完成", f"已自动加载训练权重：\n{dialog.output_model}")
             except Exception as exc:
                 QMessageBox.warning(self, "模型加载提示", f"训练结束，但加载权重失败：{exc}")
+
+    def open_cloud_training(self):
+        dialog = CloudTrainingDialog(self)
+        dialog.exec()
+        if dialog.output_model and Path(dialog.output_model).is_file():
+            try:
+                self.engine.load_model(dialog.output_model)
+                self.config["model_path"] = dialog.output_model
+                save_config(self.config)
+                self._update_model_status()
+                QMessageBox.information(
+                    self, "云端模型已加载",
+                    f"已自动加载 Kaggle 训练完成的模型：\\n{dialog.output_model}\\n\\nSHA-256：{dialog.model_sha256}",
+                )
+                self._set_status(f"已加载云端训练模型：{dialog.output_model}")
+            except Exception as exc:
+                QMessageBox.warning(self, "模型加载提示", f"训练完成，但自动加载模型失败：{exc}")
 
     def run_validation(self):
         if not self.engine.is_loaded:

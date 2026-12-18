@@ -12,7 +12,7 @@ def test_truth_masks_rasterize_normalized_yolo_polygon(tmp_path):
     label = tmp_path / "sample.txt"
     label.write_text("1 0.25 0.25 0.75 0.25 0.75 0.75 0.25 0.75\n", encoding="utf-8")
     masks = _truth_masks(label, 100, 80)
-    assert len(masks) == 5
+    assert len(masks) == 6
     assert masks[1].sum() > 0
     assert masks[0].sum() == 0
 

@@ -10,9 +10,40 @@
 #include <opencv2/imgproc.hpp>
 #include <opencv2/dnn.hpp>
 #include <opencv2/photo.hpp>
+#ifdef GUAVA_ENABLE_DML
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <dxgi1_2.h>
+#include <wrl/client.h>
+#endif
+#ifdef GUAVA_ENABLE_DML
+#include <dml_provider_factory.h>
+#endif
 
 
 namespace {
+#ifdef GUAVA_ENABLE_DML
+int findNvidiaAdapterIndex()
+{
+    Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return -1;
+    for (UINT index = 0;; ++index) {
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+        const HRESULT result = factory->EnumAdapters1(index, &adapter);
+        if (result == DXGI_ERROR_NOT_FOUND) break;
+        if (FAILED(result)) continue;
+        DXGI_ADAPTER_DESC1 description{};
+        if (SUCCEEDED(adapter->GetDesc1(&description)) &&
+            description.VendorId == 0x10DE &&
+            (description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0) {
+            return static_cast<int>(index);
+        }
+    }
+    return -1;
+}
+#endif
+
 struct LetterboxInfo {
     float scale = 1.0f;
     int left = 0;
@@ -145,21 +176,22 @@ cv::Mat fallbackFruitMask(const cv::Mat& image)
     const int h = image.rows;
     const int w = image.cols;
     const double scale = std::min(1.0, 900.0 / static_cast<double>(std::max(h, w)));
-    cv::Mat small;
-    if (scale < 1.0) cv::resize(image, small, cv::Size(std::max(1, static_cast<int>(w * scale)),
+    cv::Mat scaledImage;
+    if (scale < 1.0) cv::resize(image, scaledImage, cv::Size(std::max(1, static_cast<int>(w * scale)),
                                                         std::max(1, static_cast<int>(h * scale))));
-    else small = image.clone();
-    const int sh = small.rows, sw = small.cols;
+    else scaledImage = image.clone();
+    const int sh = scaledImage.rows, sw = scaledImage.cols;
     cv::Mat gcMask = cv::Mat::zeros(sh, sw, CV_8UC1);
     cv::Rect rect(std::max(1, static_cast<int>(sw * 0.08)),
                   std::max(1, static_cast<int>(sh * 0.08)),
                   std::max(2, static_cast<int>(sw * 0.84)),
                   std::max(2, static_cast<int>(sh * 0.84)));
-    rect &= cv::Rect(0, 0, sw, sh);
+    rect = rect & cv::Rect(0, 0, sw, sh);
+    if (rect.width < 2 || rect.height < 2) return cv::Mat::zeros(h, w, CV_8UC1);
     cv::Mat bgd = cv::Mat::zeros(1, 65, CV_64F);
     cv::Mat fgd = cv::Mat::zeros(1, 65, CV_64F);
     try {
-        cv::grabCut(small, gcMask, rect, bgd, fgd, 3, cv::GC_INIT_WITH_RECT);
+        cv::grabCut(scaledImage, gcMask, rect, bgd, fgd, 3, cv::GC_INIT_WITH_RECT);
         cv::Mat mask = (gcMask == cv::GC_FGD) | (gcMask == cv::GC_PR_FGD);
         mask.convertTo(mask, CV_8UC1, 255);
         cv::morphologyEx(mask, mask, cv::MORPH_CLOSE, cv::Mat::ones(9, 9, CV_8UC1));
@@ -193,25 +225,32 @@ void OnnxSession::load(const std::wstring& modelPath, Provider provider)
         activeProvider_ = "CPU";
     };
 
-    if (provider == Provider::Cuda) {
-#ifdef GUAVA_ENABLE_CUDA
+    if (provider == Provider::DirectML) {
+#ifdef GUAVA_ENABLE_DML
         try {
             Ort::SessionOptions options;
             options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
             options.SetIntraOpNumThreads(std::max(1u, std::min(4u, std::thread::hardware_concurrency())));
             options.SetInterOpNumThreads(1);
-            OrtCUDAProviderOptions cudaOptions{};
-            cudaOptions.device_id = 0;
-            options.AppendExecutionProvider_CUDA(cudaOptions);
+            options.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
+            options.DisableMemPattern();
+            const int nvidiaAdapter = findNvidiaAdapterIndex();
+            if (nvidiaAdapter < 0) throw std::runtime_error("未检测到兼容的 NVIDIA DirectX 12 显卡。");
+            const OrtApi& ortApi = Ort::GetApi();
+            const OrtDmlApi* dmlApi = nullptr;
+            Ort::ThrowOnError(ortApi.GetExecutionProviderApi(
+                "DML", ORT_API_VERSION, reinterpret_cast<const void**>(&dmlApi)));
+            if (!dmlApi) throw std::runtime_error("ONNX Runtime DirectML provider is unavailable.");
+            Ort::ThrowOnError(dmlApi->SessionOptionsAppendExecutionProvider_DML(options, nvidiaAdapter));
             session_ = std::make_unique<Ort::Session>(env_, modelPath.c_str(), options);
-            activeProvider_ = "NVIDIA CUDA";
+            activeProvider_ = "DirectML GPU（DirectX 12 / NVIDIA）";
         } catch (const std::exception&) {
             createCpuSession();
-            activeProvider_ = "CPU（CUDA 初始化失敗，已自動回退）";
+            activeProvider_ = "CPU（DirectML 初始化失败，已自动回退）";
         }
 #else
         createCpuSession();
-        activeProvider_ = "CPU（当前构建未包含 CUDA，已自动回退）";
+        activeProvider_ = "CPU（当前构建未包含 DirectML，已自动回退）";
 #endif
     } else {
         createCpuSession();

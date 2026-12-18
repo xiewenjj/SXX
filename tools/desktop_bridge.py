@@ -33,6 +33,13 @@ def command_gui(args: argparse.Namespace) -> int:
                 ctypes.windll.user32.ShowWindow(console, 0)
         except Exception:
             pass
+    # Explicit imports keep PyInstaller from omitting GUI modules.
+    from app.ui.camera_dialog import CameraCaptureDialog  # noqa: F401
+    from app.ui.cloud_training_dialog import CloudTrainingDialog  # noqa: F401
+    from app.ui.dataset_dialog import DatasetConversionDialog  # noqa: F401
+    from app.ui.dialogs import SettingsDialog, TrainingDialog  # noqa: F401
+    from app.ui.main_window import MainWindow  # noqa: F401
+    from app.ui.workers import DetectionWorker, ValidationWorker  # noqa: F401
     from app.main import main as run_gui
     return int(run_gui())
 
@@ -107,6 +114,30 @@ def command_train(args: argparse.Namespace) -> int:
     print("BEST_MODEL=" + str(best), flush=True)
     return 0
 
+def command_cloud_train(args: argparse.Namespace) -> int:
+    configure_portable_paths()
+    from app.cloud.kaggle_backend import KaggleCli, KaggleCredentials, TrainingRequest
+    data_yaml = Path(args.data).expanduser().resolve()
+    if not data_yaml.is_file():
+        raise FileNotFoundError(f"找不到数据集配置：{data_yaml}")
+    credentials = KaggleCredentials(username=args.username, api_token=os.environ.get("KAGGLE_API_TOKEN", ""))
+    request = TrainingRequest(
+        dataset_dir=data_yaml.parent, data_yaml=data_yaml.name, weights=args.weights,
+        epochs=args.epochs, image_size=args.imgsz, batch=args.batch,
+        workers=args.workers, patience=args.patience, private=True,
+    )
+    client = KaggleCli(credentials)
+    def report_status(value: str) -> None:
+        print(value.strip(), flush=True)
+    model_path, digest = client.submit_training_job(
+        request=request, dataset_slug=args.dataset_slug, kernel_slug=args.kernel_slug,
+        work_dir=Path(args.work_dir).resolve(), output_dir=Path(args.output).resolve(),
+        on_update=report_status,
+    )
+    print("BEST_MODEL=" + str(model_path), flush=True)
+    print("SHA256=" + digest, flush=True)
+    return 0
+
 def command_export(args: argparse.Namespace) -> int:
     configure_portable_paths()
     from tools.export_onnx import export_model
@@ -157,6 +188,20 @@ def build_parser() -> argparse.ArgumentParser:
     train.add_argument("--output", default="")
     train.set_defaults(func=command_train)
 
+    cloud = sub.add_parser("cloud-train", help="Train YOLOv8-Seg on free Kaggle GPU")
+    cloud.add_argument("--data", required=True)
+    cloud.add_argument("--username", required=True)
+    cloud.add_argument("--dataset-slug", required=True)
+    cloud.add_argument("--kernel-slug", required=True)
+    cloud.add_argument("--weights", default="yolov8n-seg.pt")
+    cloud.add_argument("--epochs", type=int, default=100)
+    cloud.add_argument("--imgsz", type=int, default=640)
+    cloud.add_argument("--batch", type=int, default=-1)
+    cloud.add_argument("--workers", type=int, default=2)
+    cloud.add_argument("--patience", type=int, default=30)
+    cloud.add_argument("--work-dir", required=True)
+    cloud.add_argument("--output", required=True)
+    cloud.set_defaults(func=command_cloud_train)
     export = sub.add_parser("export", help="Export trained weights to ONNX")
     export.add_argument("--weights", required=True)
     export.add_argument("--output", required=True)

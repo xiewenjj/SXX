@@ -25,15 +25,15 @@ def torch_device(value: str) -> str:
 
 def mean_iou_from_semantic(model, loader, device):
     model.eval()
-    confusion = torch.zeros((6, 6), dtype=torch.int64)
+    confusion = torch.zeros((5, 5), dtype=torch.int64)
     with torch.no_grad():
         for images, masks in loader:
             prediction = model(images.to(device)).argmax(1).cpu()
             truth = masks.cpu()
-            encoded = (truth.reshape(-1) * 6 + prediction.reshape(-1)).long()
-            confusion += torch.bincount(encoded, minlength=36).reshape(6, 6)
+            encoded = (truth.reshape(-1) * 5 + prediction.reshape(-1)).long()
+            confusion += torch.bincount(encoded, minlength=25).reshape(5, 5)
     ious = []
-    for class_id in range(1, 6):
+    for class_id in range(1, 5):
         tp = int(confusion[class_id, class_id])
         union = int(confusion[class_id, :].sum() + confusion[:, class_id].sum() - tp)
         if union:
@@ -50,7 +50,7 @@ def train_unetpp(args):
     train_loader = DataLoader(train_set, batch_size=args.batch, shuffle=True, num_workers=args.workers)
     val_loader = DataLoader(val_set, batch_size=args.batch, shuffle=False, num_workers=args.workers)
     device = torch_device(args.device)
-    model = UnetPlusPlus(in_channels=3, num_classes=6, base_channels=args.base_channels).to(device)
+    model = UnetPlusPlus(in_channels=3, num_classes=5, base_channels=args.base_channels).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     criterion = torch.nn.CrossEntropyLoss()
     best_miou = -1.0

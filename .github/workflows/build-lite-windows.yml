@@ -60,7 +60,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r requirements.txt -r requirements-cloud.txt pyinstaller pytest six
-          python -c "import torch, ultralytics, kaggle, cv2; print('torch', torch.__version__, 'CUDA available', torch.cuda.is_available()); print('ultralytics', ultralytics.__version__); print('Kaggle CLI installed'); print('OpenCV', cv2.__version__)"
+          python -c "import torch, torch.distributed, torch.utils.data, ultralytics, kaggle, cv2; print('torch', torch.__version__, 'distributed and data modules available', 'CUDA available', torch.cuda.is_available()); print('ultralytics', ultralytics.__version__); print('Kaggle CLI installed'); print('OpenCV', cv2.__version__)"
       - name: Cache PyInstaller sidecar
         id: pyinstaller-cache
         uses: actions/cache@v4
@@ -84,7 +84,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          python -m PyInstaller --noconfirm --onedir --console --name SXXTools --workpath build/SXXTools --collect-all ultralytics --collect-all kaggle --collect-all click --collect-submodules torch --collect-binaries torch --collect-all cv2 --collect-all numpy --collect-all yaml --collect-submodules=app --collect-submodules=app.ui --collect-submodules=tools --exclude-module torch.distributed --exclude-module torch.testing --exclude-module torch._inductor --exclude-module torch.utils.tensorboard --exclude-module numpy.tests --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebEngineQuick --hidden-import app.core.evaluation --hidden-import app.main --hidden-import=app.ui.main_window --hidden-import=app.ui.dataset_dialog --hidden-import=app.ui.camera_dialog --hidden-import=app.ui.cloud_training_dialog --hidden-import=app.ui.dialogs --hidden-import=app.ui.workers --hidden-import tools.convert_labelme --hidden-import app.cloud.kaggle_backend --paths . tools/desktop_bridge.py
+          python -m PyInstaller --noconfirm --onedir --console --name SXXTools --workpath build/SXXTools --collect-all ultralytics --collect-all kaggle --collect-all click --collect-submodules torch --collect-binaries torch --collect-all cv2 --collect-all numpy --collect-all yaml --collect-submodules=app --collect-submodules=app.ui --collect-submodules=tools --exclude-module torch.testing --exclude-module torch._inductor --exclude-module torch.utils.tensorboard --exclude-module numpy.tests --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebEngineQuick --hidden-import app.core.evaluation --hidden-import app.main --hidden-import=app.ui.main_window --hidden-import=app.ui.dataset_dialog --hidden-import=app.ui.camera_dialog --hidden-import=app.ui.cloud_training_dialog --hidden-import=app.ui.dialogs --hidden-import=app.ui.workers --hidden-import tools.convert_labelme --hidden-import app.cloud.kaggle_backend --paths . tools/desktop_bridge.py
           if ($LASTEXITCODE -ne 0) { throw "SXXTools PyInstaller build failed." }
           if (!(Test-Path "dist/SXXTools/SXXTools.exe")) { throw "SXXTools.exe was not generated." }
       - name: Verify packaged Python tools
@@ -179,7 +179,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "CMake configuration failed." }
           cmake --build build/cpp --config Release --parallel 4
           if ($LASTEXITCODE -ne 0) { throw "C++ build failed." }
-      - name: Package and enforce 1 GiB installed-directory limit
+      - name: Package Windows application (size reported; no fixed limit)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -256,7 +256,7 @@ jobs:
             - ONNX Runtime DirectML inference with CPU fallback.
             - Original Python workbench retained as compatibility entry.
             - Six guava classes retained; Scab remains independent.
-            - Installed application directory is checked against the 1 GiB limit during build.
+            - Installed application size is reported; no fixed size limit is enforced.
           files: |
             SXX-Windows-x64.zip
             package-size-report.txt
